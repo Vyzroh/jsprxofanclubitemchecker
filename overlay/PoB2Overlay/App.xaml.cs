@@ -87,7 +87,10 @@ public partial class App : System.Windows.Application
             }
 
             _foregroundFilter = new ForegroundProcessFilter(settings.AllowlistedProcesses);
-            _hotkeyService = new HotkeyHookService(_foregroundFilter);
+            _hotkeyService = new HotkeyHookService(_foregroundFilter)
+            {
+                Binding = HotkeyBinding.FromSettingOrDefault(settings.ItemCheckHotkey)
+            };
             _clipboardService = new ClipboardCaptureService(new Win32ClipboardBackend());
 
             string wwwroot = Path.Combine(AppContext.BaseDirectory, "wwwroot");
@@ -99,6 +102,7 @@ public partial class App : System.Windows.Application
                 settings.FollowLatestLocalBuild);
 
             WireEvents();
+            ApplyOverlaySettings(settings);
 
             await _luaWorker.PingAsync();
             var initialBuild = await _buildLibrary.LoadInitialOrMostRecentBuildAsync();
@@ -145,6 +149,7 @@ public partial class App : System.Windows.Application
             _settingsStore.Save(s);
         };
         _overlayWindow.ImportDialogRequested += () => Dispatcher.InvokeAsync(OpenImportDialog);
+        _overlayWindow.SettingsDialogRequested += () => Dispatcher.InvokeAsync(OpenSettingsDialog);
 
         _buildLibrary.BuildReloaded += reloaded =>
         {
@@ -195,6 +200,7 @@ public partial class App : System.Windows.Application
             s.FollowLatestLocalBuild = follow;
             _settingsStore.Save(s);
         };
+        _trayController.SettingsRequested += () => Dispatcher.InvokeAsync(OpenSettingsDialog);
         _trayController.ExitRequested += () => Shutdown(0);
     }
 
@@ -223,7 +229,7 @@ public partial class App : System.Windows.Application
             {
                 // Only probe the game's elevation when capture failed, to explain a UIPI block.
                 uipiWarn = _foregroundFilter.IsTargetElevatedWhileCurrentProcessIsNot(fg);
-                _overlayWindow.ShowToast("info", "No item hovered", "Move cursor over an item in PoE2 and press Ctrl+D.", 1200, uipiWarn);
+                _overlayWindow.ShowToast("info", "No item hovered", $"Move cursor over an item in PoE2 and press {_hotkeyService?.Binding.Label ?? HotkeyBinding.DefaultText}.", 1200, uipiWarn);
                 return;
             }
             if (capture.Status == ClipboardCaptureStatus.ClipboardLocked || string.IsNullOrWhiteSpace(capture.RawItemText))
@@ -350,6 +356,43 @@ public partial class App : System.Windows.Application
         {
             _overlayWindow.SuppressAutoHide = false;
         }
+    }
+
+    private void OpenSettingsDialog()
+    {
+        if (_settingsStore is null || _overlayWindow is null || _hotkeyService is null)
+        {
+            return;
+        }
+
+        _overlayWindow.SuppressAutoHide = true;
+        try
+        {
+            var dlg = new SettingsDialog(_settingsStore.Load());
+            if (dlg.ShowDialog() != true)
+            {
+                return;
+            }
+
+            var settings = _settingsStore.Load();
+            settings.PositiveColor = dlg.PositiveColor;
+            settings.NegativeColor = dlg.NegativeColor;
+            settings.ItemCheckHotkey = dlg.Hotkey.Label;
+            _settingsStore.Save(settings);
+            _hotkeyService.Binding = dlg.Hotkey;
+            ApplyOverlaySettings(settings);
+        }
+        finally
+        {
+            _overlayWindow.SuppressAutoHide = false;
+        }
+    }
+
+    private void ApplyOverlaySettings(OverlaySettings settings)
+    {
+        string hotkeyLabel = HotkeyBinding.FromSettingOrDefault(settings.ItemCheckHotkey).Label;
+        _overlayWindow?.ApplySettings(settings.PositiveColor, settings.NegativeColor, hotkeyLabel);
+        _trayController?.UpdateHotkeyLabel(hotkeyLabel);
     }
 
     private void StartCharacterSync()

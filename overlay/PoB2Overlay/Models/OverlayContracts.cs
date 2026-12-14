@@ -165,5 +165,8 @@ public sealed record HostEnvelope(
     [property: JsonPropertyName("detail")] string? Detail = null,
     [property: JsonPropertyName("autoHideMs")] int AutoHideMs = 0,
     [property: JsonPropertyName("notice")] string? Notice = null,
-    [property: JsonPropertyName("selectedSlot")] string? SelectedSlot = null
+    [property: JsonPropertyName("selectedSlot")] string? SelectedSlot = null,
+    [property: JsonPropertyName("positiveColor")] string? PositiveColor = null,
+    [property: JsonPropertyName("negativeColor")] string? NegativeColor = null,
+    [property: JsonPropertyName("hotkeyLabel")] string? HotkeyLabel = null
 );

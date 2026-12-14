@@ -18,6 +18,24 @@ public sealed class OverlaySettings
     public bool ShowChangedStatsOnly { get; set; }
     public bool FollowLatestLocalBuild { get; set; } = true;
 
+    // Overlay settings window (cog in the overlay header).
+    public const string DefaultPositiveColor = "#33FF77";
+    public const string DefaultNegativeColor = "#DD0022";
+    public string PositiveColor { get; set; } = DefaultPositiveColor;
+    public string NegativeColor { get; set; } = DefaultNegativeColor;
+    public string ItemCheckHotkey { get; set; } = "Ctrl+D";
+
+    /// <summary>Returns the color as "#RRGGBB", or null when it isn't a 6-digit hex color.</summary>
+    public static string? NormalizeColor(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return null;
+        }
+        string hex = value.Trim().TrimStart('#');
+        return hex.Length == 6 && hex.All(Uri.IsHexDigit) ? "#" + hex.ToUpperInvariant() : null;
+    }
+
     // Path of Exile account import (official API, public OAuth client with PKCE).
     // Client id / redirect URI / contact override the values baked into the release build.
     public string? PoeApiClientId { get; set; }
@@ -77,6 +95,12 @@ public sealed class SettingsStore
                 loaded.LoadoutIndexByBuildKey = new Dictionary<string, int>(
                     loaded.LoadoutIndexByBuildKey ?? new Dictionary<string, int>(),
                     StringComparer.OrdinalIgnoreCase);
+                loaded.PositiveColor = OverlaySettings.NormalizeColor(loaded.PositiveColor) ?? OverlaySettings.DefaultPositiveColor;
+                loaded.NegativeColor = OverlaySettings.NormalizeColor(loaded.NegativeColor) ?? OverlaySettings.DefaultNegativeColor;
+                if (string.IsNullOrWhiteSpace(loaded.ItemCheckHotkey))
+                {
+                    loaded.ItemCheckHotkey = "Ctrl+D";
+                }
                 if (loaded.AllowlistedProcesses is null || loaded.AllowlistedProcesses.Count == 0)
                 {
                     loaded.AllowlistedProcesses = new OverlaySettings().AllowlistedProcesses;

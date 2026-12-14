@@ -197,17 +197,17 @@ public sealed class NativeLogicTests
         using var hook = new HotkeyHookService(new ForegroundProcessFilter());
 
         // First physical Ctrl+D press triggers evaluation and suppresses key
-        Assert.True(hook.ProcessDKeyTransition(isKeyDown: true, ctrlDown: true, altDown: false, shiftDown: false, winDown: false, isPoe2Foreground: true, out bool trigger1));
+        Assert.True(hook.ProcessHotkeyTransition(isKeyDown: true, ctrlDown: true, altDown: false, shiftDown: false, winDown: false, isPoe2Foreground: true, out bool trigger1));
         Assert.True(trigger1);
 
         // Held Ctrl+D auto-repeat presses still suppress key in PoE2, but do NOT trigger duplicate clipboard captures
-        Assert.True(hook.ProcessDKeyTransition(isKeyDown: true, ctrlDown: true, altDown: false, shiftDown: false, winDown: false, isPoe2Foreground: true, out bool triggerRepeat));
+        Assert.True(hook.ProcessHotkeyTransition(isKeyDown: true, ctrlDown: true, altDown: false, shiftDown: false, winDown: false, isPoe2Foreground: true, out bool triggerRepeat));
         Assert.False(triggerRepeat);
 
         // Releasing D resets the latch so the next Ctrl+D triggers cleanly
-        Assert.False(hook.ProcessDKeyTransition(isKeyDown: false, ctrlDown: true, altDown: false, shiftDown: false, winDown: false, isPoe2Foreground: true, out bool triggerUp));
+        Assert.False(hook.ProcessHotkeyTransition(isKeyDown: false, ctrlDown: true, altDown: false, shiftDown: false, winDown: false, isPoe2Foreground: true, out bool triggerUp));
         Assert.False(triggerUp);
-        Assert.True(hook.ProcessDKeyTransition(isKeyDown: true, ctrlDown: true, altDown: false, shiftDown: false, winDown: false, isPoe2Foreground: true, out bool triggerNext));
+        Assert.True(hook.ProcessHotkeyTransition(isKeyDown: true, ctrlDown: true, altDown: false, shiftDown: false, winDown: false, isPoe2Foreground: true, out bool triggerNext));
         Assert.True(triggerNext);
 
         // Escape dismiss works outside PoE2 when opened via tray "Show Last Item Check"
@@ -225,5 +225,65 @@ public sealed class NativeLogicTests
         {
             hook.UpdateOverlayVisibility(false, default);
         }
+    }
+    [Fact]
+    public void HotkeyHookService_RemappedHotkey_TriggersOncePerPress_AndIgnoresOldCtrlD()
+    {
+        using var hook = new HotkeyHookService(new ForegroundProcessFilter());
+        Assert.Equal(HotkeyBinding.Default, hook.Binding);
+
+        Assert.True(HotkeyBinding.TryParse("F5", out var f5));
+        hook.Binding = f5;
+
+        // F5 on its own triggers once; holding it repeats nothing.
+        Assert.True(hook.ProcessHotkeyTransition(isKeyDown: true, ctrlDown: false, altDown: false, shiftDown: false, winDown: false, isPoe2Foreground: true, out bool first));
+        Assert.True(first);
+        Assert.True(hook.ProcessHotkeyTransition(isKeyDown: true, ctrlDown: false, altDown: false, shiftDown: false, winDown: false, isPoe2Foreground: true, out bool repeat));
+        Assert.False(repeat);
+        hook.ProcessHotkeyTransition(isKeyDown: false, ctrlDown: false, altDown: false, shiftDown: false, winDown: false, isPoe2Foreground: true, out _);
+
+        // Ctrl+F5, Alt+F5 and F5 outside PoE2 pass through untouched.
+        Assert.False(hook.ProcessHotkeyTransition(isKeyDown: true, ctrlDown: true, altDown: false, shiftDown: false, winDown: false, isPoe2Foreground: true, out bool withCtrl));
+        Assert.False(withCtrl);
+        Assert.False(hook.ProcessHotkeyTransition(isKeyDown: true, ctrlDown: false, altDown: true, shiftDown: false, winDown: false, isPoe2Foreground: true, out bool withAlt));
+        Assert.False(withAlt);
+        Assert.False(hook.ProcessHotkeyTransition(isKeyDown: true, ctrlDown: false, altDown: false, shiftDown: false, winDown: false, isPoe2Foreground: false, out bool notPoe));
+        Assert.False(notPoe);
+
+        Assert.True(hook.ProcessHotkeyTransition(isKeyDown: true, ctrlDown: false, altDown: false, shiftDown: false, winDown: false, isPoe2Foreground: true, out bool again));
+        Assert.True(again);
+    }
+
+    [Theory]
+    [InlineData("Ctrl+D", HotkeyCheckLevel.Ok)]
+    [InlineData("Ctrl+G", HotkeyCheckLevel.Ok)]
+    [InlineData("F5", HotkeyCheckLevel.Warning)]
+    [InlineData("Ctrl+1", HotkeyCheckLevel.Warning)]
+    [InlineData("Ctrl+C", HotkeyCheckLevel.Error)]
+    [InlineData("Ctrl+V", HotkeyCheckLevel.Error)]
+    [InlineData("Ctrl+Q", HotkeyCheckLevel.Error)]
+    [InlineData("Ctrl+T", HotkeyCheckLevel.Error)]
+    [InlineData("D", HotkeyCheckLevel.Error)]
+    [InlineData("1", HotkeyCheckLevel.Error)]
+    [InlineData("Space", HotkeyCheckLevel.Error)]
+    [InlineData("Ctrl+Enter", HotkeyCheckLevel.Error)]
+    [InlineData("Esc", HotkeyCheckLevel.Error)]
+    [InlineData("Tab", HotkeyCheckLevel.Error)]
+    public void HotkeyRules_RejectGameAndOverlayKeys(string text, HotkeyCheckLevel expected)
+    {
+        Assert.True(HotkeyBinding.TryParse(text, out var binding));
+        Assert.Equal(text, binding.Label);
+        Assert.Equal(expected, HotkeyRules.Check(binding).Level);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("Ctrl+Alt+D")]
+    [InlineData("Ctrl+C")]
+    [InlineData("Banana")]
+    public void HotkeyBinding_FallsBackToCtrlD_ForMissingOrRefusedSettings(string? saved)
+    {
+        Assert.Equal(HotkeyBinding.Default, HotkeyBinding.FromSettingOrDefault(saved));
     }
 }

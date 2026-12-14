@@ -22,6 +22,7 @@ When hovering over an item in PoE2 and pressing **`Ctrl+D`**, a non-focus-steali
    - **Header controls:** switch PoB2 **Loadouts** (e.g., Leveling vs. Endgame), **Main Skill**, **Weapon Set I / II / III**, **Actual Q / 20% Q**, and **All / Changed** stats.
    - **Equip in `<Slot>`:** puts the checked item into the build loaded in the overlay and remembers it. Use it on gear you are wearing when the build is missing it (PoB2 0.25.0 and older leave 1.0 items out of exports). It changes nothing in the game or in your PoB2 files; saving that build in PoB2 again replaces the overlay's copy.
    - **`Esc`**, **`×`**, or clicking back into PoE2 dismisses the overlay without stealing focus.
+   - **`⚙` Settings** (in the overlay header, or **Settings...** in the tray menu): pick the colors for upgrades and downgrades, and change the item-check hotkey away from `Ctrl+D`. The hotkey can be one key on its own (`F1`–`F12`, `Insert`, `Home` and similar) or `Ctrl` plus a key. Keys the game or the overlay already uses, such as `Ctrl+C`, `Ctrl+V`, `Ctrl+F`, `Ctrl+Q/W/E/R/T`, plain letters, `Space`, `Enter`, `Esc` and `Tab`, are refused, and likely clashes get a warning. A new hotkey still sends exactly one `Ctrl+C` per press.
 
 ### Troubleshooting & Third-Party Tool Rules
 - **UAC / Admin Privilege Mismatch:** Do not run PoE2 "As Administrator" unless `PoB2Overlay.exe` runs at the same level; Windows UIPI blocks non-elevated `Ctrl+D` hooks and clipboard capture over elevated games.

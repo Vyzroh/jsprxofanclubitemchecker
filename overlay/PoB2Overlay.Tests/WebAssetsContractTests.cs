@@ -69,6 +69,10 @@ public sealed class WebAssetsContractTests
         Assert.Contains("equip_item", js);
         Assert.Contains("emptySlotWarning", js);
         Assert.Contains("canEquip", js);
+        Assert.Contains("id=\"settings-btn\"", html);
+        Assert.Contains("open_settings", js);
+        Assert.Contains("--pos-green", js);
+        Assert.Contains("--neg-red", js);
     }
 
     [Fact]

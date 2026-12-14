@@ -28,6 +28,7 @@ public partial class OverlayWindow : Window
 
     private IntPtr _hwnd;
     private string? _pendingJson;
+    private string? _settingsJson;
     private PointInt32 _anchorCursorPx;
     private RectInt32 _anchorWorkAreaPx = new(0, 0, 1920, 1080);
     private double _anchorDpiScale = 1.0;
@@ -82,6 +83,7 @@ public partial class OverlayWindow : Window
     public event Action<string>? EquipRequested;
     public event Action<bool>? ShowChangedOnlyToggled;
     public event Action? ImportDialogRequested;
+    public event Action? SettingsDialogRequested;
 
     public async Task PreWarmAsync(string userDataFolder)
     {
@@ -157,6 +159,10 @@ public partial class OverlayWindow : Window
             {
                 case "ready":
                     _readyTcs.TrySetResult();
+                    if (_settingsJson is not null)
+                    {
+                        WebView.CoreWebView2.PostWebMessageAsJson(_settingsJson);
+                    }
                     if (_pendingJson is not null)
                     {
                         WebView.CoreWebView2.PostWebMessageAsJson(_pendingJson);
@@ -175,6 +181,10 @@ public partial class OverlayWindow : Window
                 case "open_import_dialog":
                     HideOverlay();
                     ImportDialogRequested?.Invoke();
+                    break;
+                case "open_settings":
+                    HideOverlay();
+                    SettingsDialogRequested?.Invoke();
                     break;
                 case "set_context":
                     var req = JsonSerializer.Deserialize<SetContextRequest>(e.WebMessageAsJson);
@@ -267,6 +277,20 @@ public partial class OverlayWindow : Window
         if (_isVisibleToUser)
         {
             PostEnvelope(new HostEnvelope("build_updated", BuildMeta: buildMeta));
+        }
+    }
+
+    /// <summary>Sends the colors and hotkey label to the page. Kept so a page reload gets them again.</summary>
+    public void ApplySettings(string positiveColor, string negativeColor, string hotkeyLabel)
+    {
+        _settingsJson = JsonSerializer.Serialize(new HostEnvelope(
+            "settings",
+            PositiveColor: positiveColor,
+            NegativeColor: negativeColor,
+            HotkeyLabel: hotkeyLabel));
+        if (_readyTcs.Task.IsCompleted && WebView.CoreWebView2 is not null)
+        {
+            WebView.CoreWebView2.PostWebMessageAsJson(_settingsJson);
         }
     }
 

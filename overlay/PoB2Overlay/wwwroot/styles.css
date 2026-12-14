@@ -126,6 +126,19 @@ html, body {
   background: rgba(221, 0, 34, 0.35);
 }
 
+.settings-btn {
+  font-size: 14px;
+}
+
+.settings-btn + .close-btn {
+  margin-left: 0;
+}
+
+.settings-btn:hover {
+  color: var(--accent-gold);
+  background: rgba(212, 175, 106, 0.18);
+}
+
 /* Custom in-DOM dropdowns (safe under WS_EX_NOACTIVATE) */
 .custom-dropdown {
   position: relative;

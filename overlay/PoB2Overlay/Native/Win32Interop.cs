@@ -24,6 +24,7 @@ internal static class Win32Interop
     public const int VK_LWIN = 0x5B;
     public const int VK_RWIN = 0x5C;
     public const int VK_LCONTROL = 0xA2;
+    public const int VK_RCONTROL = 0xA3;
 
     public const int GWL_EXSTYLE = -20;
     public const long WS_EX_TOPMOST = 0x00000008L;

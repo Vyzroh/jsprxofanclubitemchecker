@@ -49,6 +49,9 @@ public sealed class TrayController : IDisposable
         };
         _restoreClipboardItem.CheckedChanged += (_, _) => RestoreClipboardToggled?.Invoke(_restoreClipboardItem.Checked);
 
+        var settingsItem = new ToolStripMenuItem("Settings...");
+        settingsItem.Click += (_, _) => SettingsRequested?.Invoke();
+
         var exitItem = new ToolStripMenuItem("Exit");
         exitItem.Click += (_, _) => ExitRequested?.Invoke();
 
@@ -63,6 +66,7 @@ public sealed class TrayController : IDisposable
         menu.Items.Add(_quality20Item);
         menu.Items.Add(_restoreClipboardItem);
         menu.Items.Add(_followLatestItem);
+        menu.Items.Add(settingsItem);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(exitItem);
 
@@ -84,12 +88,30 @@ public sealed class TrayController : IDisposable
     public event Action<bool>? QualityModeToggled;
     public event Action<bool>? RestoreClipboardToggled;
     public event Action? ExitRequested;
+    public event Action? SettingsRequested;
+
+    private string _hotkeyLabel = "Ctrl+D";
+    private string? _buildLabel;
 
     public void UpdateBuildLabel(string label)
     {
         _buildStatusItem.Text = $"Build: {label}";
-        string shortTip = $"PoB2 Overlay — {label}";
-        _notifyIcon.Text = shortTip.Length > 63 ? shortTip[..63] : shortTip;
+        _buildLabel = label;
+        RefreshTooltip();
+    }
+
+    public void UpdateHotkeyLabel(string hotkeyLabel)
+    {
+        _hotkeyLabel = hotkeyLabel;
+        RefreshTooltip();
+    }
+
+    private void RefreshTooltip()
+    {
+        string tip = _buildLabel is null
+            ? $"PoB2 Standalone Overlay ({_hotkeyLabel} in PoE2)"
+            : $"PoB2 Overlay — {_buildLabel}";
+        _notifyIcon.Text = tip.Length > 63 ? tip[..63] : tip;
     }
 
     public void SetCharacterSyncVisible(bool visible)

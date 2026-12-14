@@ -16,7 +16,9 @@ public sealed class HotkeyHookService : IDisposable
     private RectInt32 _overlayBoundsPx;
     private volatile bool _isOverlayVisible;
     private volatile bool _allowNonPoeDismiss;
-    private volatile bool _dKeyDown;
+    private volatile bool _hotkeyKeyDown;
+    // Ctrl flag in bit 16, virtual key in the low bits, so the hook thread reads the binding in one go.
+    private volatile int _packedBinding = Pack(HotkeyBinding.Default);
     private bool _disposed;
 
     public HotkeyHookService(ForegroundProcessFilter filter)
@@ -50,6 +52,21 @@ public sealed class HotkeyHookService : IDisposable
         get => _allowNonPoeDismiss;
         set => _allowNonPoeDismiss = value;
     }
+
+    /// <summary>The item-check hotkey. Defaults to Ctrl+D.</summary>
+    public HotkeyBinding Binding
+    {
+        get => Unpack(_packedBinding);
+        set
+        {
+            _packedBinding = Pack(value);
+            _hotkeyKeyDown = false;
+        }
+    }
+
+    private static int Pack(HotkeyBinding b) => (b.Ctrl ? 0x10000 : 0) | (b.VirtualKey & 0xFFFF);
+
+    private static HotkeyBinding Unpack(int packed) => new((packed & 0x10000) != 0, packed & 0xFFFF);
 
     public void Start()
     {
@@ -91,31 +108,38 @@ public sealed class HotkeyHookService : IDisposable
         }
     }
 
-    public bool ProcessDKeyTransition(bool isKeyDown, bool ctrlDown, bool altDown, bool shiftDown, bool winDown, bool isPoe2Foreground, out bool shouldTrigger)
+    /// <summary>
+    /// Handles a press or release of the hotkey's main key. Returns true when the key should be
+    /// kept from the game. Only the first press triggers a check; auto-repeat while held is swallowed
+    /// without triggering, so one press always means one Ctrl+C.
+    /// </summary>
+    public bool ProcessHotkeyTransition(bool isKeyDown, bool ctrlDown, bool altDown, bool shiftDown, bool winDown, bool isPoe2Foreground, out bool shouldTrigger)
     {
         shouldTrigger = false;
         if (!isKeyDown)
         {
-            _dKeyDown = false;
+            _hotkeyKeyDown = false;
             return false;
         }
 
-        if (!ctrlDown || altDown || shiftDown || winDown || !isPoe2Foreground)
+        var binding = Binding;
+        bool modifiersMatch = ctrlDown == binding.Ctrl && !altDown && !shiftDown && !winDown;
+        if (!modifiersMatch || !isPoe2Foreground)
         {
-            if (!ctrlDown)
+            if (binding.Ctrl && !ctrlDown)
             {
-                _dKeyDown = false;
+                _hotkeyKeyDown = false;
             }
             return false;
         }
 
-        if (!_dKeyDown)
+        if (!_hotkeyKeyDown)
         {
-            _dKeyDown = true;
+            _hotkeyKeyDown = true;
             shouldTrigger = true;
         }
 
-        // Suppress physical & auto-repeated Ctrl+D from reaching PoE2 while held
+        // Suppress the physical & auto-repeated hotkey from reaching PoE2 while held
         return true;
     }
 
@@ -132,9 +156,11 @@ public sealed class HotkeyHookService : IDisposable
 
             if (isKeyUp)
             {
-                if (info.vkCode == Win32Interop.VK_D || info.vkCode == Win32Interop.VK_CONTROL || info.vkCode == Win32Interop.VK_LCONTROL)
+                var binding = Binding;
+                bool isCtrlKey = info.vkCode == Win32Interop.VK_CONTROL || info.vkCode == Win32Interop.VK_LCONTROL || info.vkCode == Win32Interop.VK_RCONTROL;
+                if (info.vkCode == binding.VirtualKey || (binding.Ctrl && isCtrlKey))
                 {
-                    _dKeyDown = false;
+                    _hotkeyKeyDown = false;
                 }
             }
             else if (isKeyDown)
@@ -144,10 +170,11 @@ public sealed class HotkeyHookService : IDisposable
                 bool shiftDown = IsKeyDown(Win32Interop.VK_SHIFT);
                 bool winDown = IsKeyDown(Win32Interop.VK_LWIN) || IsKeyDown(Win32Interop.VK_RWIN);
 
-                if (info.vkCode == Win32Interop.VK_D)
+                var binding = Binding;
+                if (info.vkCode == binding.VirtualKey)
                 {
-                    bool poeFg = ctrlDown && !altDown && !shiftDown && !winDown && _filter.IsPoe2Foreground();
-                    if (ProcessDKeyTransition(true, ctrlDown, altDown, shiftDown, winDown, poeFg, out bool trigger))
+                    bool poeFg = binding.Matches((int)info.vkCode, ctrlDown, altDown, shiftDown, winDown) && _filter.IsPoe2Foreground();
+                    if (ProcessHotkeyTransition(true, ctrlDown, altDown, shiftDown, winDown, poeFg, out bool trigger))
                     {
                         if (trigger)
                         {

@@ -16,6 +16,7 @@ const qualityButtons = [...document.querySelectorAll("[data-quality]")];
 const equippedQualityButtons = [...document.querySelectorAll("[data-equipped-quality]")];
 const slotTabs = document.getElementById("slot-tabs");
 const closeBtn = document.getElementById("close-btn");
+const settingsBtn = document.getElementById("settings-btn");
 const uipiBanner = document.getElementById("uipi-banner");
 const toastCard = document.getElementById("toast-card");
 const toastTitle = document.getElementById("toast-title");
@@ -39,8 +40,23 @@ const state = {
   selectedCandidateIdx: 0,
   showChangedOnly: false,
   uipiWarning: false,
-  notice: ""
+  notice: "",
+  hotkeyLabel: "Ctrl+D"
 };
+
+// PoB2's own positive/negative colors; shown in the colors picked in Settings instead.
+const THEME_COLOR_VARS = { "#33FF77": "var(--pos-green)", "#DD0022": "var(--neg-red)" };
+
+function themeColor(color) {
+  return THEME_COLOR_VARS[String(color || "").toUpperCase()] || color;
+}
+
+function applySettings(msg) {
+  const root = document.documentElement.style;
+  if (msg.positiveColor) root.setProperty("--pos-green", msg.positiveColor);
+  if (msg.negativeColor) root.setProperty("--neg-red", msg.negativeColor);
+  if (msg.hotkeyLabel) state.hotkeyLabel = msg.hotkeyLabel;
+}
 
 function postToHost(msg) {
   if (window.chrome && window.chrome.webview) {
@@ -58,7 +74,7 @@ function renderSpans(container, spans) {
     const span = document.createElement("span");
     span.textContent = sp.text || "";
     if (sp.color) {
-      span.style.color = sp.color;
+      span.style.color = themeColor(sp.color);
     }
     container.appendChild(span);
   }
@@ -212,7 +228,7 @@ function renderSidebar(stats, candidate, hasCustomBuild) {
       const curSpan = document.createElement("span");
       curSpan.textContent = row.after || row.before;
       if (row.valueColor) {
-        curSpan.style.color = row.valueColor;
+        curSpan.style.color = themeColor(row.valueColor);
       }
       vals.appendChild(curSpan);
     }
@@ -460,11 +476,17 @@ buildBadge.addEventListener("click", () => postToHost({ type: "open_import_dialo
 noBuildImportBtn.addEventListener("click", () => postToHost({ type: "open_import_dialog" }));
 toastActionBtn.addEventListener("click", () => postToHost({ type: "open_import_dialog" }));
 closeBtn.addEventListener("click", () => postToHost({ type: "close" }));
+settingsBtn.addEventListener("click", () => postToHost({ type: "open_settings" }));
 
 if (window.chrome && window.chrome.webview) {
   window.chrome.webview.addEventListener("message", (event) => {
     const msg = event.data;
     if (!msg || !msg.type) return;
+
+    if (msg.type === "settings") {
+      applySettings(msg);
+      return;
+    }
 
     if (msg.type === "evaluation") {
       state.uipiWarning = Boolean(msg.uipiWarning);
@@ -483,7 +505,7 @@ if (window.chrome && window.chrome.webview) {
       }
 
       if (evalPayload.kind === "invalid") {
-        showToast("Invalid Item Text", evalPayload.reason || "Hover a PoE2 item and press Ctrl+D.", false);
+        showToast("Invalid Item Text", evalPayload.reason || `Hover a PoE2 item and press ${state.hotkeyLabel}.`, false);
         return;
       }
 

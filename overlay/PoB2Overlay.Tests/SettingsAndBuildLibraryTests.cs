@@ -22,6 +22,44 @@ public sealed class SettingsAndBuildLibraryTests
         => Assert.False(new OverlaySettings().RestoreClipboard);
 
     [Fact]
+    public void OverlaySettings_SavesColorsAndHotkey_AndRepairsBadColors()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), "pob2_set_" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var defaults = new OverlaySettings();
+            Assert.Equal("#33FF77", defaults.PositiveColor);
+            Assert.Equal("#DD0022", defaults.NegativeColor);
+            Assert.Equal("Ctrl+D", defaults.ItemCheckHotkey);
+
+            var store = new SettingsStore(tempDir);
+            var s = store.Load();
+            s.PositiveColor = "#00AAFF";
+            s.NegativeColor = "not a color";
+            s.ItemCheckHotkey = "F5";
+            store.Save(s);
+
+            var reloaded = new SettingsStore(tempDir).Load();
+            Assert.Equal("#00AAFF", reloaded.PositiveColor);
+            Assert.Equal("#DD0022", reloaded.NegativeColor);
+            Assert.Equal("F5", reloaded.ItemCheckHotkey);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true);
+        }
+    }
+
+    [Theory]
+    [InlineData("#33ff77", "#33FF77")]
+    [InlineData("  aabbcc ", "#AABBCC")]
+    [InlineData("#12345", null)]
+    [InlineData("#GGGGGG", null)]
+    [InlineData("", null)]
+    public void NormalizeColor_AcceptsOnlySixDigitHex(string input, string? expected)
+        => Assert.Equal(expected, OverlaySettings.NormalizeColor(input));
+
+    [Fact]
     public void PersistsAndRestoresLoadoutIndexPerBuildKey()
     {
         string tempDir = Path.Combine(Path.GetTempPath(), "pob2_set_" + Guid.NewGuid().ToString("N"));
