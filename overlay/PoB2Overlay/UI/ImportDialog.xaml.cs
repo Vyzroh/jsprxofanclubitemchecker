@@ -42,7 +42,7 @@ public partial class ImportDialog : Window
         }
         else if (!configured)
         {
-            PoeStatusLabel.Text = "Account import isn't set up in this build (it needs a Path of Exile API client id).";
+            PoeStatusLabel.Text = "Import your character in Path of Building (PoE2) and save it. The overlay loads the saved build automatically.";
         }
         else if (!signedIn)
         {
