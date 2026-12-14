@@ -1,0 +1,193 @@
+using PoB2Overlay.Native;
+using Xunit;
+
+namespace PoB2Overlay.Tests;
+
+public sealed class NativeLogicTests
+{
+    private sealed class FakeClipboardBackend : IClipboardBackend
+    {
+        private uint _seq = 100;
+        private string? _text;
+        private readonly Queue<bool> _readOutcomes = new();
+
+        public bool CtrlPhysicallyDown { get; set; } = true;
+        public int VcTapCalls { get; private set; }
+        public int FullCtrlCCalls { get; private set; }
+        public int SetTextCalls { get; private set; }
+        public string? OnSendVcTapSetClipboardText { get; set; }
+
+        public FakeClipboardBackend(string? initialText = null)
+        {
+            _text = initialText;
+        }
+
+        public void QueueReadFailures(int failCount)
+        {
+            for (int i = 0; i < failCount; i++) _readOutcomes.Enqueue(false);
+        }
+
+        public string? CurrentText => _text;
+
+        public uint GetSequenceNumber() => _seq;
+
+        public bool TryGetText(out string? text)
+        {
+            if (_readOutcomes.Count > 0 && !_readOutcomes.Dequeue())
+            {
+                text = null;
+                return false;
+            }
+            text = _text;
+            return true;
+        }
+
+        public bool TrySetText(string text)
+        {
+            SetTextCalls++;
+            _text = text;
+            _seq++;
+            return true;
+        }
+
+        public bool IsCtrlPhysicallyDown() => CtrlPhysicallyDown;
+
+        public void SendVcTap()
+        {
+            VcTapCalls++;
+            if (OnSendVcTapSetClipboardText is not null)
+            {
+                _text = OnSendVcTapSetClipboardText;
+                _seq++;
+            }
+        }
+
+        public void SendFullCtrlC()
+        {
+            FullCtrlCCalls++;
+            if (OnSendVcTapSetClipboardText is not null)
+            {
+                _text = OnSendVcTapSetClipboardText;
+                _seq++;
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("PathOfExileSteam.exe", "POEWindowClass", true)]
+    [InlineData("PathOfExile2.exe", "OtherClass", true)]
+    [InlineData("unknown.exe", "POEWindowClass", true)]
+    [InlineData("chrome.exe", "Chrome_WidgetWin_1", false)]
+    [InlineData("msedge.exe", "Chrome_WidgetWin_1", false)]
+    [InlineData("explorer.exe", "CabinetWClass", false)]
+    public void ForegroundFilter_MatchesAllowlistedPoe2ExesAndWindowClass_RejectsBrowsers(
+        string processName, string windowClass, bool expected)
+    {
+        var filter = new ForegroundProcessFilter();
+        Assert.Equal(expected, filter.IsPoe2Window(new IntPtr(1234), processName, windowClass));
+    }
+
+    [Fact]
+    public async Task ClipboardCaptureService_SendsOnlyVkCTap_WhenCtrlHeld_AndRestoresPriorNonItemText()
+    {
+        const string priorUrl = "https://github.com/my-link";
+        const string copiedItem = "Item Class: Rings\nRarity: RARE\nDoom Band\nRuby Ring\n+75 to maximum Life";
+        var backend = new FakeClipboardBackend(priorUrl)
+        {
+            CtrlPhysicallyDown = true,
+            OnSendVcTapSetClipboardText = copiedItem
+        };
+        var service = new ClipboardCaptureService(backend);
+
+        var result = await service.CaptureHoveredItemAsync(restorePriorClipboard: true);
+
+        Assert.Equal(ClipboardCaptureStatus.CapturedItem, result.Status);
+        Assert.Equal(copiedItem, result.RawItemText);
+        Assert.Equal(1, backend.VcTapCalls);
+        Assert.Equal(0, backend.FullCtrlCCalls);
+        Assert.Equal(priorUrl, backend.CurrentText);
+        Assert.Equal(1, backend.SetTextCalls);
+    }
+
+    [Fact]
+    public async Task ClipboardCaptureService_ReturnsNoItemHovered_WhenSequenceUnchanged()
+    {
+        const string staleItem = "Item Class: Rings\nRarity: RARE\nStale Ring\nRuby Ring";
+        var backend = new FakeClipboardBackend(staleItem)
+        {
+            CtrlPhysicallyDown = true,
+            OnSendVcTapSetClipboardText = null
+        };
+        var service = new ClipboardCaptureService(backend);
+
+        var result = await service.CaptureHoveredItemAsync(restorePriorClipboard: true);
+
+        Assert.Equal(ClipboardCaptureStatus.NoItemHovered, result.Status);
+        Assert.Null(result.RawItemText);
+    }
+
+    [Fact]
+    public async Task ClipboardCaptureService_SkipsSnapshotRestore_WhenPriorTextExceeds64KBOrIsPoEItem()
+    {
+        string hugeLog = new string('A', 70_000);
+        const string copiedItem = "Item Class: Rings\nRarity: RARE\nDoom Band\nRuby Ring";
+        var hugeBackend = new FakeClipboardBackend(hugeLog)
+        {
+            OnSendVcTapSetClipboardText = copiedItem
+        };
+        var hugeService = new ClipboardCaptureService(hugeBackend);
+        var hugeResult = await hugeService.CaptureHoveredItemAsync(restorePriorClipboard: true);
+        Assert.Equal(ClipboardCaptureStatus.CapturedItem, hugeResult.Status);
+        Assert.Equal(0, hugeBackend.SetTextCalls);
+
+        const string priorItem = "Item Class: Boots\nRarity: RARE\nOld Boots\nPious Leggings";
+        var itemBackend = new FakeClipboardBackend(priorItem)
+        {
+            OnSendVcTapSetClipboardText = copiedItem
+        };
+        var itemService = new ClipboardCaptureService(itemBackend);
+        var itemResult = await itemService.CaptureHoveredItemAsync(restorePriorClipboard: true);
+        Assert.Equal(ClipboardCaptureStatus.CapturedItem, itemResult.Status);
+        Assert.Equal(0, itemBackend.SetTextCalls);
+    }
+
+    [Fact]
+    public async Task ClipboardCaptureService_RetriesClipboardRead_OnTransientLock()
+    {
+        const string copiedItem = "Item Class: Rings\nRarity: RARE\nDoom Band\nRuby Ring";
+        var backend = new FakeClipboardBackend("hello")
+        {
+            OnSendVcTapSetClipboardText = copiedItem
+        };
+        backend.QueueReadFailures(2);
+        var service = new ClipboardCaptureService(backend);
+
+        var result = await service.CaptureHoveredItemAsync(restorePriorClipboard: false);
+
+        Assert.Equal(ClipboardCaptureStatus.CapturedItem, result.Status);
+        Assert.Equal(copiedItem, result.RawItemText);
+    }
+
+    [Fact]
+    public void OverlayPositioner_PlacesRightOfCursor_FlipsLeftNearRightEdge_AndClampsToWorkArea()
+    {
+        var workArea = new RectInt32(0, 0, 2560, 1440);
+        var size = new SizeInt32(820, 620);
+
+        var center = OverlayPositioner.CalculateBounds(new PointInt32(600, 300), size, workArea);
+        Assert.Equal(624, center.Left);
+        Assert.True(center.Right <= workArea.Right - 12);
+
+        var rightEdge = OverlayPositioner.CalculateBounds(new PointInt32(2500, 1380), size, workArea);
+        Assert.True(rightEdge.Left < 2500 - size.Width);
+        Assert.True(rightEdge.Right <= workArea.Right - 12);
+        Assert.True(rightEdge.Bottom <= workArea.Bottom - 12);
+        Assert.True(rightEdge.Top >= workArea.Top + 12);
+
+        var secondaryMonitor = new RectInt32(-1920, 0, 0, 1080);
+        var leftMon = OverlayPositioner.CalculateBounds(new PointInt32(-100, 900), size, secondaryMonitor);
+        Assert.True(leftMon.Left >= secondaryMonitor.Left + 12);
+        Assert.True(leftMon.Right <= secondaryMonitor.Right - 12);
+        Assert.True(leftMon.Bottom <= secondaryMonitor.Bottom - 12);
+    }
+}
