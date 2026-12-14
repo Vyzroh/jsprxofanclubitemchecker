@@ -83,7 +83,19 @@ public partial class SettingsDialog : Window
             AnyColor = true,
             Color = System.Drawing.Color.FromArgb((rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF)
         };
-        if (dialog.ShowDialog() == System.Windows.Forms.DialogResult.OK)
+        // Owned by this (topmost) window so the picker opens in front of it, not behind.
+        var owner = new System.Windows.Forms.NativeWindow();
+        owner.AssignHandle(new System.Windows.Interop.WindowInteropHelper(this).Handle);
+        System.Windows.Forms.DialogResult result;
+        try
+        {
+            result = dialog.ShowDialog(owner);
+        }
+        finally
+        {
+            owner.ReleaseHandle();
+        }
+        if (result == System.Windows.Forms.DialogResult.OK)
         {
             target.Text = $"#{dialog.Color.R:X2}{dialog.Color.G:X2}{dialog.Color.B:X2}";
         }

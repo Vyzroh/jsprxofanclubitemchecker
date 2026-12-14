@@ -23,6 +23,7 @@ public partial class App : System.Windows.Application
     private SettingsStore? _settingsStore;
     private ForegroundProcessFilter? _foregroundFilter;
     private ClipboardCaptureService? _clipboardService;
+    private SettingsDialog? _settingsDialog;
     private EvaluateItemResponse? _lastEvaluation;
     private string? _lastItemRaw;
     private readonly SemaphoreSlim _itemCheckGate = new(1, 1);
@@ -345,6 +346,7 @@ public partial class App : System.Windows.Application
         try
         {
             var dlg = new ImportDialog(_buildLibrary, _poeAuth, _poeApi);
+            KeepAboveGame(dlg);
             if (dlg.ShowDialog() == true && dlg.LoadedBuild?.BuildMeta is not null)
             {
                 _trayController.UpdateBuildLabel(dlg.LoadedBuild.BuildMeta.BuildName);
@@ -365,11 +367,29 @@ public partial class App : System.Windows.Application
             return;
         }
 
+        // Already open (for example behind another window): bring it back instead of opening a second one.
+        if (_settingsDialog is not null)
+        {
+            _settingsDialog.Activate();
+            return;
+        }
+
         _overlayWindow.SuppressAutoHide = true;
         try
         {
             var dlg = new SettingsDialog(_settingsStore.Load());
-            if (dlg.ShowDialog() != true)
+            KeepAboveGame(dlg);
+            _settingsDialog = dlg;
+            bool saved;
+            try
+            {
+                saved = dlg.ShowDialog() == true;
+            }
+            finally
+            {
+                _settingsDialog = null;
+            }
+            if (!saved)
             {
                 return;
             }
@@ -382,10 +402,25 @@ public partial class App : System.Windows.Application
             _hotkeyService.Binding = dlg.Hotkey;
             ApplyOverlaySettings(settings);
         }
+        catch (Exception ex)
+        {
+            _trayController?.ShowBalloon("Settings failed", ex.Message, isError: true);
+        }
         finally
         {
             _overlayWindow.SuppressAutoHide = false;
         }
+    }
+
+    /// <summary>
+    /// Dialogs opened from a click in the overlay start out behind the game: the click lands in the
+    /// WebView2 process, so Windows doesn't let this process take the foreground. Keeping the dialog
+    /// topmost shows it over the game anyway, and one click on it gives it focus.
+    /// </summary>
+    private static void KeepAboveGame(Window dialog)
+    {
+        dialog.Topmost = true;
+        dialog.Loaded += (_, _) => dialog.Activate();
     }
 
     private void ApplyOverlaySettings(OverlaySettings settings)
