@@ -1,4 +1,5 @@
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Interop;
@@ -11,10 +12,17 @@ namespace PoB2Overlay.UI;
 
 public partial class OverlayWindow : Window
 {
+    private const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
+    private const int DWMWCP_ROUNDSMALL = 3;
+
+    [DllImport("dwmapi.dll", PreserveSig = true)]
+    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
+
     private readonly ForegroundProcessFilter _foregroundFilter;
     private readonly HotkeyHookService _hotkeyService;
     private readonly DispatcherTimer _foregroundWatchTimer;
     private readonly DispatcherTimer _autoHideTimer;
+    private readonly DispatcherTimer _revealFallbackTimer;
     private readonly string _wwwrootPath;
     private readonly TaskCompletionSource _readyTcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -25,6 +33,10 @@ public partial class OverlayWindow : Window
     private double _anchorDpiScale = 1.0;
     private bool _hasAnchor;
     private bool _isVisibleToUser;
+    private bool _pendingReveal;
+    private bool _allowNonPoeForeground;
+    private double _fallbackWidthDip = 780;
+    private double _fallbackHeightDip = 560;
 
     public OverlayWindow(ForegroundProcessFilter foregroundFilter, HotkeyHookService hotkeyService, string wwwrootPath)
     {
@@ -37,7 +49,7 @@ public partial class OverlayWindow : Window
         _foregroundWatchTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) };
         _foregroundWatchTimer.Tick += (_, _) =>
         {
-            if (!_isVisibleToUser || SuppressAutoHide) return;
+            if (!_isVisibleToUser || SuppressAutoHide || _allowNonPoeForeground) return;
             IntPtr fg = Win32Interop.GetForegroundWindow();
             if (fg != IntPtr.Zero && fg != _hwnd && !_foregroundFilter.IsPoe2Foreground())
             {
@@ -50,6 +62,18 @@ public partial class OverlayWindow : Window
         {
             _autoHideTimer.Stop();
             HideOverlay();
+        };
+
+        _revealFallbackTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(75) };
+        _revealFallbackTimer.Tick += (_, _) =>
+        {
+            _revealFallbackTimer.Stop();
+            if (_pendingReveal && _isVisibleToUser)
+            {
+                _pendingReveal = false;
+                RepositionAndShow(_fallbackWidthDip, _fallbackHeightDip);
+                _foregroundWatchTimer.Start();
+            }
         };
     }
 
@@ -64,13 +88,13 @@ public partial class OverlayWindow : Window
         Top = -32000;
         Width = 860;
         Height = 680;
-        Opacity = 0;
+        WebView.DefaultBackgroundColor = System.Drawing.Color.FromArgb(255, 12, 13, 17);
         Show();
 
         Directory.CreateDirectory(userDataFolder);
         var env = await CoreWebView2Environment.CreateAsync(null, userDataFolder);
         await WebView.EnsureCoreWebView2Async(env);
-        WebView.DefaultBackgroundColor = System.Drawing.Color.Transparent;
+        WebView.DefaultBackgroundColor = System.Drawing.Color.FromArgb(255, 12, 13, 17);
 
         WebView.CoreWebView2.Settings.AreDefaultContextMenusEnabled = false;
         WebView.CoreWebView2.Settings.AreDevToolsEnabled = false;
@@ -86,7 +110,6 @@ public partial class OverlayWindow : Window
 
         await _readyTcs.Task;
         HideOverlay();
-        Opacity = 1;
     }
 
     protected override void OnSourceInitialized(EventArgs e)
@@ -96,6 +119,16 @@ public partial class OverlayWindow : Window
         long exStyle = Win32Interop.GetWindowLongPtrW(_hwnd, Win32Interop.GWL_EXSTYLE).ToInt64();
         exStyle |= Win32Interop.WS_EX_TOPMOST | Win32Interop.WS_EX_TOOLWINDOW | Win32Interop.WS_EX_NOACTIVATE;
         Win32Interop.SetWindowLongPtrW(_hwnd, Win32Interop.GWL_EXSTYLE, new IntPtr(exStyle));
+
+        try
+        {
+            int cornerPref = DWMWCP_ROUNDSMALL;
+            _ = DwmSetWindowAttribute(_hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, ref cornerPref, sizeof(int));
+        }
+        catch
+        {
+            // Ignored on Windows 10 / builds without DWMWA_WINDOW_CORNER_PREFERENCE
+        }
 
         var source = HwndSource.FromHwnd(_hwnd);
         source?.AddHook(WndProc);
@@ -150,11 +183,18 @@ public partial class OverlayWindow : Window
                     }
                     break;
                 case "resize":
-                    if (_isVisibleToUser &&
+                    if ((_isVisibleToUser || _pendingReveal) &&
                         root.TryGetProperty("widthDip", out var wProp) &&
                         root.TryGetProperty("heightDip", out var hProp))
                     {
+                        _revealFallbackTimer.Stop();
+                        bool wasPending = _pendingReveal;
+                        _pendingReveal = false;
                         RepositionAndShow(wProp.GetDouble(), hProp.GetDouble());
+                        if (wasPending)
+                        {
+                            _foregroundWatchTimer.Start();
+                        }
                     }
                     break;
             }
@@ -170,25 +210,34 @@ public partial class OverlayWindow : Window
         _hasAnchor = OverlayPositioner.TryGetMonitorInfoAtCursor(out _anchorCursorPx, out _anchorWorkAreaPx, out _anchorDpiScale);
     }
 
-    public void ShowEvaluation(EvaluateItemResponse evaluation, bool showChangedOnly, bool uipiWarning, bool captureNewAnchor)
+    public void ShowEvaluation(
+        EvaluateItemResponse evaluation,
+        bool showChangedOnly,
+        bool uipiWarning,
+        bool captureNewAnchor,
+        bool allowNonPoeForeground = false)
     {
         _autoHideTimer.Stop();
+        _allowNonPoeForeground = allowNonPoeForeground;
+        _hotkeyService.AllowNonPoeDismiss = allowNonPoeForeground;
         if (captureNewAnchor || !_hasAnchor)
         {
             CaptureAnchorAtCursor();
         }
+        BeginDeferredReveal(fallbackWidthDip: 780, fallbackHeightDip: 560);
         var envelope = new HostEnvelope("evaluation", Payload: evaluation, ShowChangedOnly: showChangedOnly, UipiWarning: uipiWarning);
         PostEnvelope(envelope);
-        RevealWindow();
     }
 
     public void ShowToast(string level, string title, string detail, int autoHideMs, bool uipiWarning)
     {
         _autoHideTimer.Stop();
+        _allowNonPoeForeground = false;
+        _hotkeyService.AllowNonPoeDismiss = false;
         CaptureAnchorAtCursor();
+        BeginDeferredReveal(fallbackWidthDip: 340, fallbackHeightDip: 96);
         var envelope = new HostEnvelope("toast", Level: level, Title: title, Detail: detail, AutoHideMs: autoHideMs, UipiWarning: uipiWarning);
         PostEnvelope(envelope);
-        RevealWindow();
         if (autoHideMs > 0)
         {
             _autoHideTimer.Interval = TimeSpan.FromMilliseconds(autoHideMs);
@@ -215,8 +264,12 @@ public partial class OverlayWindow : Window
     public void HideOverlay()
     {
         _autoHideTimer.Stop();
+        _revealFallbackTimer.Stop();
         _foregroundWatchTimer.Stop();
+        _pendingReveal = false;
         _isVisibleToUser = false;
+        _allowNonPoeForeground = false;
+        _hotkeyService.AllowNonPoeDismiss = false;
         _hotkeyService.UpdateOverlayVisibility(false, default);
         if (_hwnd != IntPtr.Zero)
         {
@@ -228,18 +281,21 @@ public partial class OverlayWindow : Window
         }
     }
 
-    private void RevealWindow()
+    private void BeginDeferredReveal(double fallbackWidthDip, double fallbackHeightDip)
     {
+        _revealFallbackTimer.Stop();
         _isVisibleToUser = true;
-        RepositionAndShow(Math.Max(ActualWidth, 720), Math.Max(ActualHeight, 440));
-        _foregroundWatchTimer.Start();
+        _pendingReveal = true;
+        _fallbackWidthDip = fallbackWidthDip;
+        _fallbackHeightDip = fallbackHeightDip;
+        _revealFallbackTimer.Start();
     }
 
     private void RepositionAndShow(double widthDip, double heightDip)
     {
         double scale = _anchorDpiScale > 0 ? _anchorDpiScale : 1.0;
         int wPx = Math.Clamp((int)Math.Ceiling(widthDip * scale), 300, 1280);
-        int hPx = Math.Clamp((int)Math.Ceiling(heightDip * scale), 96, 1000);
+        int hPx = Math.Clamp((int)Math.Ceiling(heightDip * scale), 72, 1000);
         var bounds = OverlayPositioner.CalculateBounds(_anchorCursorPx, new SizeInt32(wPx, hPx), _anchorWorkAreaPx);
 
         if (_hwnd != IntPtr.Zero)

@@ -21,6 +21,7 @@ public partial class App : System.Windows.Application
     private ForegroundProcessFilter? _foregroundFilter;
     private ClipboardCaptureService? _clipboardService;
     private EvaluateItemResponse? _lastEvaluation;
+    private readonly SemaphoreSlim _itemCheckGate = new(1, 1);
 
     protected override async void OnStartup(StartupEventArgs e)
     {
@@ -111,9 +112,9 @@ public partial class App : System.Windows.Application
         }
 
         _hotkeyService.ItemCheckTriggered += () => Dispatcher.InvokeAsync(HandleItemCheckAsync);
-        _hotkeyService.DismissTriggered += () => Dispatcher.Invoke(() => _overlayWindow.HideOverlay());
-        _hotkeyService.OutsideClickTriggered += () => Dispatcher.Invoke(() => _overlayWindow.HideOverlay());
-        _hotkeyService.CycleSlotTriggered += () => Dispatcher.Invoke(() => _overlayWindow.CycleSlot());
+        _hotkeyService.DismissTriggered += () => Dispatcher.InvokeAsync(() => _overlayWindow.HideOverlay());
+        _hotkeyService.OutsideClickTriggered += () => Dispatcher.InvokeAsync(() => _overlayWindow.HideOverlay());
+        _hotkeyService.CycleSlotTriggered += () => Dispatcher.InvokeAsync(() => _overlayWindow.CycleSlot());
 
         _overlayWindow.ContextChangeRequested += req => Dispatcher.InvokeAsync(() => HandleContextChangeAsync(req));
         _overlayWindow.ShowChangedOnlyToggled += val =>
@@ -122,11 +123,11 @@ public partial class App : System.Windows.Application
             s.ShowChangedStatsOnly = val;
             _settingsStore.Save(s);
         };
-        _overlayWindow.ImportDialogRequested += () => Dispatcher.Invoke(OpenImportDialog);
+        _overlayWindow.ImportDialogRequested += () => Dispatcher.InvokeAsync(OpenImportDialog);
 
         _buildLibrary.BuildReloaded += reloaded =>
         {
-            Dispatcher.Invoke(() =>
+            Dispatcher.InvokeAsync(() =>
             {
                 if (reloaded.BuildMeta is not null)
                 {
@@ -136,7 +137,7 @@ public partial class App : System.Windows.Application
             });
         };
 
-        _trayController.ImportBuildRequested += () => Dispatcher.Invoke(OpenImportDialog);
+        _trayController.ImportBuildRequested += () => Dispatcher.InvokeAsync(OpenImportDialog);
         _trayController.ReloadBuildRequested += () => Dispatcher.InvokeAsync(async () =>
         {
             var reloaded = await _buildLibrary.LoadInitialOrMostRecentBuildAsync();
@@ -145,14 +146,19 @@ public partial class App : System.Windows.Application
                 _trayController.UpdateBuildLabel(reloaded.BuildMeta.BuildName);
             }
         });
-        _trayController.ShowLastEvaluationRequested += () =>
+        _trayController.ShowLastEvaluationRequested += () => Dispatcher.InvokeAsync(() =>
         {
             if (_lastEvaluation is not null)
             {
                 var s = _settingsStore.Load();
-                _overlayWindow.ShowEvaluation(_lastEvaluation, s.ShowChangedStatsOnly, false, captureNewAnchor: true);
+                _overlayWindow.ShowEvaluation(
+                    _lastEvaluation,
+                    s.ShowChangedStatsOnly,
+                    uipiWarning: false,
+                    captureNewAnchor: true,
+                    allowNonPoeForeground: true);
             }
-        };
+        });
         _trayController.QualityModeToggled += is20 => Dispatcher.InvokeAsync(() =>
             HandleContextChangeAsync(new SetContextRequest(QualityMode: is20 ? "normalise20" : "actual")));
         _trayController.RestoreClipboardToggled += restore =>
@@ -171,38 +177,50 @@ public partial class App : System.Windows.Application
             return;
         }
 
-        IntPtr fg = Win32Interop.GetForegroundWindow();
-        bool uipiWarn = _foregroundFilter.IsTargetElevatedWhileCurrentProcessIsNot(fg);
-
-        _overlayWindow.CaptureAnchorAtCursor();
-        var settings = _settingsStore.Load();
-
-        var capture = await _clipboardService.CaptureHoveredItemAsync(settings.RestoreClipboard);
-        if (capture.Status == ClipboardCaptureStatus.NoItemHovered)
+        if (!_itemCheckGate.Wait(0))
         {
-            _overlayWindow.ShowToast("info", "No item hovered", "Move cursor over an item in PoE2 and press Ctrl+D.", 1200, uipiWarn);
-            return;
-        }
-        if (capture.Status == ClipboardCaptureStatus.ClipboardLocked || string.IsNullOrWhiteSpace(capture.RawItemText))
-        {
-            _overlayWindow.ShowToast("warn", "Clipboard busy", "Another clipboard tool locked the clipboard. Try again.", 1800, uipiWarn);
-            return;
-        }
-        if (capture.Status == ClipboardCaptureStatus.NonItemText)
-        {
-            _overlayWindow.ShowToast("info", "Not a PoE2 item", "Clipboard did not contain a Path of Exile 2 item.", 1400, uipiWarn);
             return;
         }
 
-        var eval = await _luaWorker.EvaluateItemAsync(capture.RawItemText, settings.QualityMode);
-        if (!eval.Ok)
+        try
         {
-            _overlayWindow.ShowToast("error", "Evaluation error", eval.Error ?? "Unknown PoB2 calculation error", 2500, uipiWarn);
-            return;
-        }
+            IntPtr fg = Win32Interop.GetForegroundWindow();
+            bool uipiWarn = _foregroundFilter.IsTargetElevatedWhileCurrentProcessIsNot(fg);
 
-        _lastEvaluation = eval;
-        _overlayWindow.ShowEvaluation(eval, settings.ShowChangedStatsOnly, uipiWarn, captureNewAnchor: false);
+            _overlayWindow.CaptureAnchorAtCursor();
+            var settings = _settingsStore.Load();
+
+            var capture = await _clipboardService.CaptureHoveredItemAsync(settings.RestoreClipboard);
+            if (capture.Status == ClipboardCaptureStatus.NoItemHovered)
+            {
+                _overlayWindow.ShowToast("info", "No item hovered", "Move cursor over an item in PoE2 and press Ctrl+D.", 1200, uipiWarn);
+                return;
+            }
+            if (capture.Status == ClipboardCaptureStatus.ClipboardLocked || string.IsNullOrWhiteSpace(capture.RawItemText))
+            {
+                _overlayWindow.ShowToast("warn", "Clipboard busy", "Another clipboard tool locked the clipboard. Try again.", 1800, uipiWarn);
+                return;
+            }
+            if (capture.Status == ClipboardCaptureStatus.NonItemText)
+            {
+                _overlayWindow.ShowToast("info", "Not a PoE2 item", "Clipboard did not contain a Path of Exile 2 item.", 1400, uipiWarn);
+                return;
+            }
+
+            var eval = await _luaWorker.EvaluateItemAsync(capture.RawItemText, settings.QualityMode);
+            if (!eval.Ok)
+            {
+                _overlayWindow.ShowToast("error", "Evaluation error", eval.Error ?? "Unknown PoB2 calculation error", 2500, uipiWarn);
+                return;
+            }
+
+            _lastEvaluation = eval;
+            _overlayWindow.ShowEvaluation(eval, settings.ShowChangedStatsOnly, uipiWarn, captureNewAnchor: false, allowNonPoeForeground: false);
+        }
+        finally
+        {
+            _itemCheckGate.Release();
+        }
     }
 
     private async Task HandleContextChangeAsync(SetContextRequest req)
@@ -321,6 +339,7 @@ public partial class App : System.Windows.Application
         _trayController?.Dispose();
         _buildLibrary?.Dispose();
         _luaWorker?.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        _itemCheckGate.Dispose();
         _singleInstanceMutex?.Dispose();
         base.OnExit(e);
     }

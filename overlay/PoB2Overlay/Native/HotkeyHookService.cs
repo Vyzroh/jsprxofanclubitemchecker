@@ -4,13 +4,19 @@ namespace PoB2Overlay.Native;
 
 public sealed class HotkeyHookService : IDisposable
 {
+    private const int WM_KEYUP = 0x0101;
+    private const int WM_SYSKEYUP = 0x0105;
+
     private readonly ForegroundProcessFilter _filter;
     private readonly Win32Interop.HookProc _keyboardProc;
     private readonly Win32Interop.HookProc _mouseProc;
+    private readonly object _boundsGate = new();
     private IntPtr _keyboardHookHandle;
     private IntPtr _mouseHookHandle;
     private RectInt32 _overlayBoundsPx;
     private volatile bool _isOverlayVisible;
+    private volatile bool _allowNonPoeDismiss;
+    private volatile bool _dKeyDown;
     private bool _disposed;
 
     public HotkeyHookService(ForegroundProcessFilter filter)
@@ -28,7 +34,21 @@ public sealed class HotkeyHookService : IDisposable
     public bool IsOverlayVisible
     {
         get => _isOverlayVisible;
-        set => UpdateOverlayVisibility(value, _overlayBoundsPx);
+        set
+        {
+            RectInt32 bounds;
+            lock (_boundsGate)
+            {
+                bounds = _overlayBoundsPx;
+            }
+            UpdateOverlayVisibility(value, bounds);
+        }
+    }
+
+    public bool AllowNonPoeDismiss
+    {
+        get => _allowNonPoeDismiss;
+        set => _allowNonPoeDismiss = value;
     }
 
     public void Start()
@@ -43,7 +63,21 @@ public sealed class HotkeyHookService : IDisposable
 
     public void UpdateOverlayVisibility(bool visible, RectInt32 overlayBoundsPx)
     {
-        _overlayBoundsPx = overlayBoundsPx;
+        var dispatcher = System.Windows.Application.Current?.Dispatcher;
+        if (dispatcher is not null && !dispatcher.CheckAccess())
+        {
+            dispatcher.InvokeAsync(() => ApplyOverlayVisibilityOnUiThread(visible, overlayBoundsPx));
+            return;
+        }
+        ApplyOverlayVisibilityOnUiThread(visible, overlayBoundsPx);
+    }
+
+    private void ApplyOverlayVisibilityOnUiThread(bool visible, RectInt32 overlayBoundsPx)
+    {
+        lock (_boundsGate)
+        {
+            _overlayBoundsPx = overlayBoundsPx;
+        }
         _isOverlayVisible = visible;
         if (visible && _mouseHookHandle == IntPtr.Zero)
         {
@@ -57,38 +91,84 @@ public sealed class HotkeyHookService : IDisposable
         }
     }
 
+    public bool ProcessDKeyTransition(bool isKeyDown, bool ctrlDown, bool altDown, bool shiftDown, bool winDown, bool isPoe2Foreground, out bool shouldTrigger)
+    {
+        shouldTrigger = false;
+        if (!isKeyDown)
+        {
+            _dKeyDown = false;
+            return false;
+        }
+
+        if (!ctrlDown || altDown || shiftDown || winDown || !isPoe2Foreground)
+        {
+            if (!ctrlDown)
+            {
+                _dKeyDown = false;
+            }
+            return false;
+        }
+
+        if (!_dKeyDown)
+        {
+            _dKeyDown = true;
+            shouldTrigger = true;
+        }
+
+        // Suppress physical & auto-repeated Ctrl+D from reaching PoE2 while held
+        return true;
+    }
+
+    public bool ShouldHandleOverlayEscape(bool ctrlDown, bool altDown, bool winDown, bool isPoe2Foreground)
+        => _isOverlayVisible && !ctrlDown && !altDown && !winDown && (_allowNonPoeDismiss || isPoe2Foreground);
+
     private IntPtr KeyboardHookCallback(int nCode, IntPtr wParam, IntPtr lParam)
     {
-        if (nCode >= 0 && (wParam == (IntPtr)Win32Interop.WM_KEYDOWN || wParam == (IntPtr)Win32Interop.WM_SYSKEYDOWN))
+        if (nCode >= 0)
         {
             var info = Marshal.PtrToStructure<Win32Interop.KBDLLHOOKSTRUCT>(lParam);
-            bool ctrlDown = IsKeyDown(Win32Interop.VK_CONTROL);
-            bool altDown = IsKeyDown(Win32Interop.VK_MENU);
-            bool shiftDown = IsKeyDown(Win32Interop.VK_SHIFT);
-            bool winDown = IsKeyDown(Win32Interop.VK_LWIN) || IsKeyDown(Win32Interop.VK_RWIN);
+            bool isKeyUp = wParam == (IntPtr)WM_KEYUP || wParam == (IntPtr)WM_SYSKEYUP;
+            bool isKeyDown = wParam == (IntPtr)Win32Interop.WM_KEYDOWN || wParam == (IntPtr)Win32Interop.WM_SYSKEYDOWN;
 
-            if (info.vkCode == Win32Interop.VK_D && ctrlDown && !altDown && !shiftDown && !winDown)
+            if (isKeyUp)
             {
-                if (_filter.IsPoe2Foreground())
+                if (info.vkCode == Win32Interop.VK_D || info.vkCode == Win32Interop.VK_CONTROL || info.vkCode == Win32Interop.VK_LCONTROL)
                 {
-                    Task.Run(() => ItemCheckTriggered?.Invoke());
-                    return (IntPtr)1;
+                    _dKeyDown = false;
                 }
             }
-            else if (_isOverlayVisible && info.vkCode == Win32Interop.VK_ESCAPE && !ctrlDown && !altDown && !winDown)
+            else if (isKeyDown)
             {
-                if (_filter.IsPoe2Foreground())
+                bool ctrlDown = IsKeyDown(Win32Interop.VK_CONTROL);
+                bool altDown = IsKeyDown(Win32Interop.VK_MENU);
+                bool shiftDown = IsKeyDown(Win32Interop.VK_SHIFT);
+                bool winDown = IsKeyDown(Win32Interop.VK_LWIN) || IsKeyDown(Win32Interop.VK_RWIN);
+
+                if (info.vkCode == Win32Interop.VK_D)
+                {
+                    bool poeFg = ctrlDown && !altDown && !shiftDown && !winDown && _filter.IsPoe2Foreground();
+                    if (ProcessDKeyTransition(true, ctrlDown, altDown, shiftDown, winDown, poeFg, out bool trigger))
+                    {
+                        if (trigger)
+                        {
+                            Task.Run(() => ItemCheckTriggered?.Invoke());
+                        }
+                        return (IntPtr)1;
+                    }
+                }
+                else if (info.vkCode == Win32Interop.VK_ESCAPE &&
+                         ShouldHandleOverlayEscape(ctrlDown, altDown, winDown, _filter.IsPoe2Foreground()))
                 {
                     Task.Run(() => DismissTriggered?.Invoke());
                     return (IntPtr)1;
                 }
-            }
-            else if (_isOverlayVisible && info.vkCode == Win32Interop.VK_TAB && !ctrlDown && !altDown && !shiftDown && !winDown)
-            {
-                if (_filter.IsPoe2Foreground())
+                else if (_isOverlayVisible && info.vkCode == Win32Interop.VK_TAB && !ctrlDown && !altDown && !shiftDown && !winDown)
                 {
-                    Task.Run(() => CycleSlotTriggered?.Invoke());
-                    return (IntPtr)1;
+                    if (_allowNonPoeDismiss || _filter.IsPoe2Foreground())
+                    {
+                        Task.Run(() => CycleSlotTriggered?.Invoke());
+                        return (IntPtr)1;
+                    }
                 }
             }
         }
@@ -101,11 +181,16 @@ public sealed class HotkeyHookService : IDisposable
         if (nCode >= 0 && _isOverlayVisible &&
             (wParam == (IntPtr)Win32Interop.WM_LBUTTONDOWN || wParam == (IntPtr)Win32Interop.WM_RBUTTONDOWN))
         {
+            RectInt32 bounds;
+            lock (_boundsGate)
+            {
+                bounds = _overlayBoundsPx;
+            }
             var info = Marshal.PtrToStructure<Win32Interop.MSLLHOOKSTRUCT>(lParam);
-            bool inside = info.pt.X >= _overlayBoundsPx.Left
-                          && info.pt.X <= _overlayBoundsPx.Right
-                          && info.pt.Y >= _overlayBoundsPx.Top
-                          && info.pt.Y <= _overlayBoundsPx.Bottom;
+            bool inside = info.pt.X >= bounds.Left
+                          && info.pt.X <= bounds.Right
+                          && info.pt.Y >= bounds.Top
+                          && info.pt.Y <= bounds.Bottom;
             if (!inside)
             {
                 Task.Run(() => OutsideClickTriggered?.Invoke());

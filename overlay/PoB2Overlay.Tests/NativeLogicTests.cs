@@ -190,4 +190,40 @@ public sealed class NativeLogicTests
         Assert.True(leftMon.Right <= secondaryMonitor.Right - 12);
         Assert.True(leftMon.Bottom <= secondaryMonitor.Bottom - 12);
     }
+
+    [Fact]
+    public void HotkeyHookService_SuppressesCtrlDAutoRepeat_UntilKeyUp_AndSupportsNonPoeDismiss()
+    {
+        using var hook = new HotkeyHookService(new ForegroundProcessFilter());
+
+        // First physical Ctrl+D press triggers evaluation and suppresses key
+        Assert.True(hook.ProcessDKeyTransition(isKeyDown: true, ctrlDown: true, altDown: false, shiftDown: false, winDown: false, isPoe2Foreground: true, out bool trigger1));
+        Assert.True(trigger1);
+
+        // Held Ctrl+D auto-repeat presses still suppress key in PoE2, but do NOT trigger duplicate clipboard captures
+        Assert.True(hook.ProcessDKeyTransition(isKeyDown: true, ctrlDown: true, altDown: false, shiftDown: false, winDown: false, isPoe2Foreground: true, out bool triggerRepeat));
+        Assert.False(triggerRepeat);
+
+        // Releasing D resets the latch so the next Ctrl+D triggers cleanly
+        Assert.False(hook.ProcessDKeyTransition(isKeyDown: false, ctrlDown: true, altDown: false, shiftDown: false, winDown: false, isPoe2Foreground: true, out bool triggerUp));
+        Assert.False(triggerUp);
+        Assert.True(hook.ProcessDKeyTransition(isKeyDown: true, ctrlDown: true, altDown: false, shiftDown: false, winDown: false, isPoe2Foreground: true, out bool triggerNext));
+        Assert.True(triggerNext);
+
+        // Escape dismiss works outside PoE2 when opened via tray "Show Last Item Check"
+        hook.UpdateOverlayVisibility(true, new RectInt32(100, 100, 500, 400));
+        try
+        {
+            hook.AllowNonPoeDismiss = false;
+            Assert.False(hook.ShouldHandleOverlayEscape(ctrlDown: false, altDown: false, winDown: false, isPoe2Foreground: false));
+            Assert.True(hook.ShouldHandleOverlayEscape(ctrlDown: false, altDown: false, winDown: false, isPoe2Foreground: true));
+
+            hook.AllowNonPoeDismiss = true;
+            Assert.True(hook.ShouldHandleOverlayEscape(ctrlDown: false, altDown: false, winDown: false, isPoe2Foreground: false));
+        }
+        finally
+        {
+            hook.UpdateOverlayVisibility(false, default);
+        }
+    }
 }

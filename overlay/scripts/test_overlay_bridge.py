@@ -260,6 +260,7 @@ class OverlayBridgeTests(unittest.TestCase):
         res = self.host.dispatch({"action": "ping"})
         self.assertTrue(res["ok"])
         self.assertTrue(res.get("version"))
+        self.assertNotIn(res.get("version"), ("?", "unknown"))
         self.assertTrue(res.get("treeVersion"))
 
         roundtrip = self.host.eval_lua(
@@ -283,22 +284,36 @@ class OverlayBridgeTests(unittest.TestCase):
 Rarity: RARE
 Empyrean Shell
 Raider Plate
+--------
 Quality: +20% (augmented)
 Armour: 240 (augmented)
-Sockets: S S
+--------
 Requires: Level 11, 21 Str
+--------
+Sockets: S S
+--------
 Item Level: 65
-{rune}+12% to Fire Resistance (rune)
-{desecrated}+65 to maximum Life (desecrated)
-99% increased Imaginary Stat"""
+--------
++12% to Fire Resistance (rune)
+--------
++65 to maximum Life (desecrated)
+99% increased Imaginary Stat
+--------
+Corrupted"""
         res = self.host.dispatch({"action": "evaluate_item", "rawItemText": armour_raw, "qualityMode": "actual"})
         self.assertTrue(res["ok"])
         self.assertEqual(res["kind"], "equippable")
-        self.assertGreaterEqual(res["itemCard"]["unparsedModCount"], 1)
+        self.assertEqual(res["itemCard"]["unparsedModCount"], 1)
+        self.assertGreaterEqual(len(res["itemCard"]["sections"]), 4)
+        header_lines = ["".join(sp["text"] for sp in ln["spans"]) for ln in res["itemCard"]["sections"][0]["lines"]]
+        self.assertEqual(header_lines, ["Empyrean Shell", "Raider Plate"])
 
         all_text = []
         for sec in res["itemCard"]["sections"]:
+            self.assertGreater(len(sec["lines"]), 0)
             for line in sec["lines"]:
+                line_str = "".join(sp["text"] for sp in line["spans"])
+                self.assertFalse(line_str.startswith("Tip:"), f"Unexpected PoB Tip line leaked: {line_str}")
                 for span in line["spans"]:
                     self.assertNotIn("^x", span["text"])
                     self.assertNotIn("^7", span["text"])
@@ -306,10 +321,13 @@ Item Level: 65
                     all_text.append(span["text"])
         self.assertTrue(any("Empyrean Shell" in t for t in all_text))
 
-        stat_keys = {s["key"] for s in res["candidates"][0]["sidebarStats"]}
-        self.assertIn("Spirit", stat_keys)
-        self.assertIn("Life", stat_keys)
-        self.assertIn("FireResist", stat_keys)
+        stats_by_key = {s["key"]: s for s in res["candidates"][0]["sidebarStats"]}
+        for required_key in ("Spirit", "Life", "FireResist", "Str", "Dex", "Int", "Evasion"):
+            self.assertIn(required_key, stats_by_key)
+            self.assertNotEqual(stats_by_key[required_key]["labelColor"], "#FFFFFF", f"{required_key} lost its PoB2 color")
+
+        distinct_groups = {s["group"] for s in res["candidates"][0]["sidebarStats"]}
+        self.assertGreaterEqual(len(distinct_groups), 6)
 
         sceptre_raw = """Item Class: Sceptres
 Rarity: RARE
@@ -344,18 +362,27 @@ Item Level: 75
 
         charm_raw = """Item Class: Charms
 Rarity: MAGIC
-Ample Antidote Charm
-Antidote Charm
-Lasts 3.00 Seconds
+Dousing Ruby Charm
+--------
+Lasts 4.00 Seconds
 Consumes 20 of 40 Charges on use
 Currently has 40 Charges
-Item Level: 50
-Used when you become Poisoned
-20% increased Duration"""
+--------
+Requires: Level 30
+--------
+Item Level: 65
+--------
+Used when you take Fire damage from a Hit (implicit)
+--------
+25% increased Duration"""
         cres = self.host.dispatch({"action": "evaluate_item", "rawItemText": charm_raw, "qualityMode": "actual"})
         self.assertTrue(cres["ok"])
         self.assertEqual(cres["kind"], "equippable")
-        self.assertGreaterEqual(len(cres["candidates"]), 1)
+        self.assertEqual(cres["itemCard"]["unparsedModCount"], 0)
+        self.assertEqual(len(cres["candidates"]), 1)
+        self.assertGreater(len(cres["candidates"][0]["tooltipDiffLines"]), 1)
+        fire_res_row = next(s for s in cres["candidates"][0]["sidebarStats"] if s["key"] == "FireResist")
+        self.assertEqual(fire_res_row["polarity"], "positive")
 
     def test_4_2h_replacing_1h_and_focus_reports_displaced_offhand(self):
         self.host.dispatch({"action": "load_build_xml", "xml": WAND_FOCUS_BUILD_XML, "buildName": "WandFocus"})
@@ -380,14 +407,19 @@ Item Level: 60
         unid_raw = """Item Class: Body Armours
 Rarity: RARE
 Raider Plate
+--------
 Armour: 140
+--------
 Requires: Level 11, 21 Str
+--------
 Item Level: 45
+--------
 Unidentified"""
         res = self.host.dispatch({"action": "evaluate_item", "rawItemText": unid_raw, "qualityMode": "actual"})
         self.assertTrue(res["ok"])
         self.assertEqual(res["kind"], "equippable")
         self.assertTrue(res["itemCard"]["unidentified"])
+        self.assertEqual(res["itemCard"]["unparsedModCount"], 0)
         self.assertGreaterEqual(len(res["candidates"]), 1)
 
     def test_6_non_equippable_currency_and_waystone_returns_non_equippable_kind(self):
@@ -468,6 +500,33 @@ Unidentified"""
         self.assertEqual(norm20["buildMeta"]["weaponSet"], 2)
         self.assertEqual(norm20["evaluation"]["itemCard"]["quality"], 20)
         self.assertLess(elapsed_ms, 50.0)
+
+    def test_9_minion_build_prepends_minion_sidebar_stats(self):
+        minion_xml = """<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build level="75" targetVersion="0_1" className="Witch" ascendClassName="Infernalist" mainSocketGroup="1"/>
+  <Tree activeSpec="1">
+    <Spec title="Default" treeVersion="0_1" classId="3" ascendClassId="1" nodes=""/>
+  </Tree>
+  <Skills activeSkillSet="1">
+    <SkillSet id="1" title="Default">
+      <Skill enabled="true" mainActiveSkill="1">
+        <Gem nameSpec="Raging Spirits" level="18" quality="0" enabled="true" gemId="Metadata/Items/Gems/SkillGemRagingSpirits" skillId="RagingSpiritsPlayer"/>
+      </Skill>
+    </SkillSet>
+  </Skills>
+  <Items activeItemSet="1">
+    <ItemSet id="1" title="Default" weaponSet="1"/>
+  </Items>
+  <Config activeConfigSet="1">
+    <ConfigSet id="1" title="Default"/>
+  </Config>
+</PathOfBuilding2>"""
+        loaded = self.host.dispatch({"action": "load_build_xml", "xml": minion_xml, "buildName": "MinionWitch"})
+        self.assertTrue(loaded["ok"])
+        minion_rows = [s for s in loaded["baseStats"] if s["group"] == "minion"]
+        self.assertGreater(len(minion_rows), 0)
+        self.assertTrue(any(s["key"] == "Minion.TotalDPS" for s in minion_rows))
 
 
 if __name__ == "__main__":

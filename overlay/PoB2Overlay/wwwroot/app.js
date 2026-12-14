@@ -1,4 +1,5 @@
 const shell = document.getElementById("overlay-shell");
+const controlBar = document.getElementById("control-bar");
 const buildBadge = document.getElementById("build-badge");
 const buildTitle = document.getElementById("build-title");
 const loadoutWrap = document.getElementById("loadout-select");
@@ -285,14 +286,31 @@ function renderDiffBlocks(candidates) {
     if (!cand.tooltipDiffLines || cand.tooltipDiffLines.length === 0) {
       const hdr = document.createElement("div");
       hdr.className = "diff-header";
-      hdr.textContent = cand.tooltipHeader + " (No stat changes)";
+      hdr.textContent = `${cand.tooltipHeader}\n(No stat changes)`;
       block.appendChild(hdr);
     } else {
+      let headerGroup = null;
+      let inHeader = true;
       for (const line of cand.tooltipDiffLines) {
-        const div = document.createElement("div");
-        div.className = "diff-line";
-        renderSpans(div, line.spans);
-        block.appendChild(div);
+        const plainText = (line.spans || []).map(s => s.text || "").join("").trim();
+        const isHeaderLine = inHeader && /^(Equipping |Removing |Activating |Deactivating |\(replacing )/i.test(plainText);
+        if (isHeaderLine) {
+          if (!headerGroup) {
+            headerGroup = document.createElement("div");
+            headerGroup.className = "diff-header-group";
+            block.appendChild(headerGroup);
+          }
+          const hdrLine = document.createElement("div");
+          hdrLine.className = "diff-header-line";
+          renderSpans(hdrLine, line.spans);
+          headerGroup.appendChild(hdrLine);
+        } else {
+          inHeader = false;
+          const div = document.createElement("div");
+          div.className = "diff-line";
+          renderSpans(div, line.spans);
+          block.appendChild(div);
+        }
       }
     }
     itemDiffEl.appendChild(block);
@@ -303,6 +321,7 @@ function renderPanels() {
   const payload = state.payload;
   if (!payload) return;
 
+  controlBar.classList.remove("hidden");
   uipiBanner.classList.toggle("hidden", !state.uipiWarning);
   toastCard.classList.add("hidden");
   panelsGrid.classList.remove("hidden");
@@ -322,31 +341,33 @@ function renderPanels() {
   renderItemCard(payload.itemCard, activeCand);
   renderDiffBlocks(candidates);
   shell.classList.remove("hidden");
-  notifyResize();
+  notifyResize(true);
 }
 
-function showToast(title, detail, showImportAction) {
+function showToast(title, detail, showImportAction, titleColor = "") {
+  closeAllMenus();
+  controlBar.classList.add("hidden");
   uipiBanner.classList.toggle("hidden", !state.uipiWarning);
   panelsGrid.classList.add("hidden");
   toastCard.classList.remove("hidden");
   toastTitle.textContent = title || "";
+  toastTitle.style.color = titleColor || "";
   toastDetail.textContent = detail || "";
   toastActionBtn.classList.toggle("hidden", !showImportAction);
   shell.classList.remove("hidden");
-  notifyResize();
+  notifyResize(true);
 }
 
-function notifyResize() {
-  requestAnimationFrame(() => {
-    const rect = shell.getBoundingClientRect();
-    if (rect.width > 0 && rect.height > 0) {
-      postToHost({
-        type: "resize",
-        widthDip: Math.ceil(rect.width),
-        heightDip: Math.ceil(rect.height)
-      });
-    }
-  });
+function notifyResize(reveal = false) {
+  const rect = shell.getBoundingClientRect();
+  if (rect.width > 0 && rect.height > 0) {
+    postToHost({
+      type: "resize",
+      widthDip: Math.ceil(rect.width),
+      heightDip: Math.ceil(rect.height),
+      reveal: Boolean(reveal)
+    });
+  }
 }
 
 loadoutBtn.addEventListener("click", (e) => {
@@ -409,9 +430,10 @@ if (window.chrome && window.chrome.webview) {
       if (evalPayload.kind === "non_equippable") {
         const name = evalPayload.itemCard ? evalPayload.itemCard.name : "Item";
         const cls = evalPayload.itemCard ? evalPayload.itemCard.itemClass : "Non-equippable";
+        const spanColor = evalPayload.itemCard?.sections?.[0]?.lines?.[0]?.spans?.[0]?.color || "";
         state.payload = null;
         renderControlBar(evalPayload.buildMeta, []);
-        showToast(name, `${cls} — not an equippable character item`, false);
+        showToast(name, `${cls} — not an equippable character item`, false, spanColor);
         return;
       }
 
@@ -441,7 +463,7 @@ if (window.chrome && window.chrome.webview) {
   });
 }
 
-const ro = new ResizeObserver(() => notifyResize());
+const ro = new ResizeObserver(() => notifyResize(false));
 ro.observe(shell);
 
 postToHost({ type: "ready" });

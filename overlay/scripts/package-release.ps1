@@ -23,11 +23,20 @@ if ($LASTEXITCODE -ne 0) {
     throw "dotnet publish failed with exit code $LASTEXITCODE"
 }
 
+Get-ChildItem -Path $stageDir -File | Where-Object {
+    $_.Extension.ToLowerInvariant() -in @(".pdb", ".xml")
+} | Remove-Item -Force
+
 Write-Host "[2/5] Staging minimal headless PoB2 src/..."
 $pobStage = Join-Path $stageDir "pob2"
 $srcDest = Join-Path $pobStage "src"
 $rtDest = Join-Path $pobStage "runtime"
 New-Item -ItemType Directory -Force -Path $srcDest, $rtDest | Out-Null
+
+$manifestSrc = Join-Path $repoRoot "manifest.xml"
+if (Test-Path $manifestSrc) {
+    Copy-Item $manifestSrc -Destination (Join-Path $pobStage "manifest.xml") -Force
+}
 
 $srcRoot = Join-Path $repoRoot "src"
 Get-ChildItem -Path $srcRoot -File | Where-Object {
@@ -36,10 +45,23 @@ Get-ChildItem -Path $srcRoot -File | Where-Object {
     Copy-Item $_.FullName -Destination (Join-Path $srcDest $_.Name) -Force
 }
 
+$excludedAssetExts = @(".png", ".dds", ".jpg", ".jpeg", ".webp", ".tga")
+
 foreach ($dirName in @("Classes", "Modules", "Data")) {
     $fromDir = Join-Path $srcRoot $dirName
+    $toDir = Join-Path $srcDest $dirName
     if (Test-Path $fromDir) {
-        Copy-Item -Recurse -Force $fromDir (Join-Path $srcDest $dirName)
+        Get-ChildItem -Path $fromDir -Recurse -File | Where-Object {
+            ($_.Name -notlike "*.dds.zst") -and ($_.Extension.ToLowerInvariant() -notin $excludedAssetExts)
+        } | ForEach-Object {
+            $rel = $_.FullName.Substring($fromDir.Length).TrimStart('\', '/')
+            $targetFile = Join-Path $toDir $rel
+            $targetParent = Split-Path -Parent $targetFile
+            if (-not (Test-Path $targetParent)) {
+                New-Item -ItemType Directory -Force -Path $targetParent | Out-Null
+            }
+            Copy-Item $_.FullName -Destination $targetFile -Force
+        }
     }
 }
 
@@ -47,7 +69,9 @@ $treeSrc = Join-Path $srcRoot "TreeData"
 $treeDest = Join-Path $srcDest "TreeData"
 if (Test-Path $treeSrc) {
     Get-ChildItem -Path $treeSrc -Recurse -File | Where-Object {
-        $_.Extension.ToLowerInvariant() -notin @(".png", ".dds", ".jpg", ".jpeg", ".webp", ".tga")
+        ($_.Name -notlike "*.dds.zst") -and
+        ($_.Name.ToLowerInvariant() -ne "tree.json") -and
+        ($_.Extension.ToLowerInvariant() -notin $excludedAssetExts)
     } | ForEach-Object {
         $rel = $_.FullName.Substring($treeSrc.Length).TrimStart('\', '/')
         $targetFile = Join-Path $treeDest $rel
@@ -99,6 +123,11 @@ try {
         }
     }
 
+    $foundTextures = Get-ChildItem -Path $smokeDir -Recurse -Filter "*.dds.zst"
+    if ($foundTextures) {
+        throw "Forbidden GPU texture(s) (*.dds.zst) found in staged release zip ($($foundTextures.Count) files)!"
+    }
+
     $exePath = Join-Path $smokeDir "PoB2Overlay.exe"
     if (-not (Test-Path $exePath)) {
         throw "Missing PoB2Overlay.exe inside extracted zip!"
@@ -117,8 +146,14 @@ try {
     if ($resultText -notmatch "^SELF_TEST_OK") {
         throw "Unexpected smoke test output: $resultText"
     }
+    if ($resultText -match "version=\?") {
+        throw "Smoke test reported unresolved PoB2 version ('version=?'): $resultText"
+    }
 
     $zipSizeMb = [Math]::Round((Get-Item $zipPath).Length / 1MB, 2)
+    if ($zipSizeMb -ge 120) {
+        throw "Release archive size ($zipSizeMb MB) exceeded 120 MB budget!"
+    }
     Write-Host "Smoke test PASSED: $resultText"
     Write-Host "Release archive ready: $zipPath ($zipSizeMb MB)"
 }

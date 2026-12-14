@@ -25,7 +25,7 @@
 html, body {
   margin: 0;
   padding: 0;
-  background: transparent;
+  background: #0C0D11;
   color: var(--text-main);
   font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
   font-size: 12.5px;
@@ -45,7 +45,7 @@ html, body {
   max-height: 760px;
   background: var(--bg-glass);
   border: 1px solid var(--border-subtle);
-  border-radius: 6px;
+  border-radius: 4px;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.72);
   overflow: hidden;
 }
@@ -299,7 +299,7 @@ html, body {
 
 .stat-row {
   display: grid;
-  grid-template-columns: 1fr auto;
+  grid-template-columns: 162px 1fr;
   align-items: baseline;
   gap: 8px;
   padding: 1.5px 4px;
@@ -307,11 +307,11 @@ html, body {
 }
 
 .stat-row.changed {
-  background: rgba(255, 255, 255, 0.035);
+  background: rgba(255, 255, 255, 0.045);
 }
 
 .stat-row.muted {
-  opacity: 0.78;
+  opacity: 0.88;
 }
 
 .stat-label {
@@ -325,6 +325,7 @@ html, body {
 .stat-vals {
   display: inline-flex;
   align-items: baseline;
+  justify-content: flex-start;
   gap: 5px;
   white-space: nowrap;
   font-size: 12px;
@@ -363,16 +364,33 @@ html, body {
   border-bottom: 1px solid var(--border-dim);
 }
 
-.item-card.rarity-MAGIC .item-header { background: linear-gradient(180deg, rgba(64, 72, 160, 0.40), rgba(16, 18, 32, 0.45)); }
-.item-card.rarity-RARE .item-header { background: linear-gradient(180deg, rgba(132, 112, 34, 0.36), rgba(24, 21, 12, 0.40)); }
-.item-card.rarity-UNIQUE .item-header { background: linear-gradient(180deg, rgba(140, 68, 20, 0.42), rgba(28, 16, 10, 0.45)); }
-.item-card.rarity-RELIC .item-header { background: linear-gradient(180deg, rgba(46, 120, 48, 0.40), rgba(14, 24, 15, 0.45)); }
+.item-card.rarity-MAGIC .item-header {
+  background: linear-gradient(180deg, rgba(64, 72, 160, 0.42), rgba(16, 18, 32, 0.48));
+  border-bottom-color: rgba(136, 136, 255, 0.35);
+}
+.item-card.rarity-RARE .item-header {
+  background: linear-gradient(180deg, rgba(132, 112, 34, 0.40), rgba(24, 21, 12, 0.46));
+  border-bottom-color: rgba(255, 255, 119, 0.35);
+}
+.item-card.rarity-UNIQUE .item-header {
+  background: linear-gradient(180deg, rgba(140, 68, 20, 0.45), rgba(28, 16, 10, 0.48));
+  border-bottom-color: rgba(175, 96, 37, 0.45);
+}
+.item-card.rarity-RELIC .item-header {
+  background: linear-gradient(180deg, rgba(46, 120, 48, 0.42), rgba(14, 24, 15, 0.48));
+  border-bottom-color: rgba(96, 192, 96, 0.40);
+}
 
 .item-banners {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding: 4px 8px 0 8px;
+  padding: 6px 8px 2px 8px;
+}
+
+.item-banners:empty,
+.item-sections:empty {
+  display: none;
 }
 
 .item-sections {
@@ -383,8 +401,13 @@ html, body {
 .item-section + .item-section {
   margin-top: 6px;
   padding-top: 6px;
-  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
 }
+
+.item-card.rarity-MAGIC .item-section + .item-section { border-top-color: rgba(136, 136, 255, 0.22); }
+.item-card.rarity-RARE .item-section + .item-section { border-top-color: rgba(212, 190, 96, 0.24); }
+.item-card.rarity-UNIQUE .item-section + .item-section { border-top-color: rgba(175, 96, 37, 0.32); }
+.item-card.rarity-RELIC .item-section + .item-section { border-top-color: rgba(96, 192, 96, 0.26); }
 
 .item-line {
   margin: 1px 0;
@@ -393,6 +416,7 @@ html, body {
 .item-line.title-big {
   font-size: 14.5px;
   font-weight: 600;
+  line-height: 1.26;
 }
 
 .item-diff {
@@ -417,11 +441,23 @@ html, body {
   color: #E2DFD7;
   font-weight: 600;
   margin-bottom: 3px;
+  white-space: pre-line;
+}
+
+.diff-header-group {
+  margin-bottom: 5px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--border-dim);
+}
+
+.diff-header-line {
+  font-weight: 600;
+  line-height: 1.35;
 }
 
 .diff-line {
   font-variant-numeric: tabular-nums;
-  margin: 1px 0;
+  margin: 1.5px 0;
 }
 
 ::-webkit-scrollbar {

@@ -13,10 +13,38 @@ end
 
 dofile("HeadlessWrapper.lua")
 
+if __mainObject__ then
+	__mainObject__.devMode = true
+end
+if launch then
+	launch.devMode = true
+end
+
 local dkjson = require("dkjson")
 local ffi = require("ffi")
 
 local _startupError = __mainObject__ and __mainObject__.promptMsg or nil
+
+local function resolvePobVersion()
+	if launch and launch.versionNumber and launch.versionNumber ~= "?" and launch.versionNumber ~= "" then
+		return launch.versionNumber
+	end
+	for _, relPath in ipairs({ "manifest.xml", "../manifest.xml" }) do
+		local f = io.open(relPath, "r")
+		if f then
+			local content = f:read("*a")
+			f:close()
+			local ver = content and content:match('<Version[^>]-number="([^"]+)"')
+			if ver and ver ~= "" then
+				if launch then
+					launch.versionNumber = ver
+				end
+				return ver
+			end
+		end
+	end
+	return (launch and launch.versionNumber and launch.versionNumber ~= "?") and launch.versionNumber or "unknown"
+end
 
 -- Bind runtime/zlib1.dll so Inflate/Deflate support both zlib (share codes) and gzip (PoB2 internal data)
 ffi.cdef[[
@@ -410,49 +438,72 @@ local function formatDeltaValue(statData, valBefore, valAfter)
 end
 
 local function firstHexColor(formattedStr)
+	if not formattedStr or formattedStr == "" then
+		return "#FFFFFF"
+	end
+	local leadHex = formattedStr:match("^%^x(%x%x%x%x%x%x)")
+	if leadHex then
+		return "#" .. leadHex:upper()
+	end
+	local leadShort = formattedStr:match("^%^(%d)")
+	if leadShort and SHORT_COLORS[leadShort] then
+		return SHORT_COLORS[leadShort]
+	end
 	local spans = parseColorSpans(formattedStr)
 	if spans[1] and spans[1].color then
 		return spans[1].color
 	end
+	local anyHex = formattedStr:match("%^x(%x%x%x%x%x%x)")
+	if anyHex then
+		return "#" .. anyHex:upper()
+	end
+	local anyShort = formattedStr:match("%^(%d)")
+	if anyShort and SHORT_COLORS[anyShort] then
+		return SHORT_COLORS[anyShort]
+	end
 	return "#FFFFFF"
 end
 
-local function buildSidebarStats(baseOutput, compareOutput)
-	local rows = {}
-	if not build or not build.displayStats or not build.calcsTab or not build.calcsTab.mainEnv then
-		return rows
+local function appendDisplayStatRows(rows, statList, actor, baseOut, compareOut, fixedGroup, keyPrefix, labelPrefix)
+	if not statList or not baseOut then
+		return
 	end
-	local player = build.calcsTab.mainEnv.player
-	local skillFlags = player and player.mainSkill and player.mainSkill.activeEffect and player.mainSkill.activeEffect.statSet and player.mainSkill.activeEffect.statSet.skillFlags or {}
+	local skillFlags = actor and actor.mainSkill and actor.mainSkill.activeEffect and actor.mainSkill.activeEffect.statSet and actor.mainSkill.activeEffect.statSet.skillFlags or {}
+	local groupIdx = 1
 
-	for _, statData in ipairs(build.displayStats) do
-		if statData.stat and statData.stat ~= "SkillDPS" then
+	for _, statData in ipairs(statList) do
+		local groupName = fixedGroup or ("g" .. tostring(groupIdx))
+		if not statData.stat and not statData.label then
+			groupIdx = groupIdx + 1
+		elseif statData.stat and statData.stat ~= "SkillDPS" then
 			local flagOk = (not statData.hideStat) and (not statData.flag or skillFlags[statData.flag]) and (not statData.notFlag or not skillFlags[statData.notFlag])
 			if flagOk then
-				local bVal = getStatRawValue(baseOutput, statData)
-				local aVal = compareOutput and getStatRawValue(compareOutput, statData) or bVal
-				local showBefore = bVal ~= nil and ((statData.condFunc and statData.condFunc(bVal, baseOutput)) or (not statData.condFunc and bVal ~= 0))
-				local showAfter = compareOutput and aVal ~= nil and ((statData.condFunc and statData.condFunc(aVal, compareOutput)) or (not statData.condFunc and aVal ~= 0))
+				local bVal = getStatRawValue(baseOut, statData)
+				local aVal = compareOut and getStatRawValue(compareOut, statData) or bVal
+				local showBefore = bVal ~= nil and ((statData.condFunc and statData.condFunc(bVal, baseOut)) or (not statData.condFunc and bVal ~= 0))
+				local showAfter = compareOut and aVal ~= nil and ((statData.condFunc and statData.condFunc(aVal, compareOut)) or (not statData.condFunc and aVal ~= 0))
 				if showBefore or showAfter then
 					local bNum = type(bVal) == "number" and bVal or 0
 					local aNum = type(aVal) == "number" and aVal or 0
-					local bOver = statData.overCapStat and baseOutput[statData.overCapStat] or nil
-					local aOver = statData.overCapStat and (compareOutput or baseOutput)[statData.overCapStat] or nil
+					local bOver = statData.overCapStat and baseOut[statData.overCapStat] or nil
+					local aOver = statData.overCapStat and (compareOut or baseOut)[statData.overCapStat] or nil
 
 					local bFormatted = build:FormatStat(statData, bNum, bOver)
 					local aFormatted = build:FormatStat(statData, aNum, aOver)
 					local deltaText, polarity = "", "neutral"
-					if compareOutput then
+					if compareOut then
 						deltaText, polarity = formatDeltaValue(statData, bVal or 0, aVal or 0)
 					end
 
 					local labelColor = firstHexColor(statData.color or "^7")
 					local valueColor = polarity == "positive" and "#33FF77" or (polarity == "negative" and "#DD0022" or firstHexColor(aFormatted))
+					local rawKey = statData.childStat and (statData.stat .. "." .. statData.childStat) or statData.stat
+					local rawLabel = (statData.label == "Evasion rating") and "Evasion Rating" or (statData.label or statData.stat)
 
 					rows[#rows + 1] = {
-						group = classifyStatGroup(statData.stat),
-						key = statData.childStat and (statData.stat .. "." .. statData.childStat) or statData.stat,
-						label = statData.label or statData.stat,
+						group = groupName,
+						key = keyPrefix and (keyPrefix .. rawKey) or rawKey,
+						label = labelPrefix and (labelPrefix .. rawLabel) or rawLabel,
 						before = StripEscapes(bFormatted),
 						after = StripEscapes(aFormatted),
 						deltaText = deltaText,
@@ -462,13 +513,14 @@ local function buildSidebarStats(baseOutput, compareOutput)
 					}
 				end
 			end
-		elseif not statData.stat and statData.label and statData.condFunc and statData.condFunc(baseOutput) then
+		elseif not statData.stat and statData.label and statData.condFunc and statData.condFunc(baseOut) then
+			local rawKey = statData.labelStat or statData.label
 			rows[#rows + 1] = {
-				group = classifyStatGroup(statData.labelStat),
-				key = statData.labelStat or statData.label,
-				label = statData.label,
-				before = (tostring(baseOutput[statData.labelStat] or "") .. "% (" .. tostring(statData.val or "") .. ")"),
-				after = (tostring((compareOutput or baseOutput)[statData.labelStat] or "") .. "% (" .. tostring(statData.val or "") .. ")"),
+				group = groupName,
+				key = keyPrefix and (keyPrefix .. rawKey) or rawKey,
+				label = labelPrefix and (labelPrefix .. statData.label) or statData.label,
+				before = (tostring(baseOut[statData.labelStat] or "") .. "% (" .. tostring(statData.val or "") .. ")"),
+				after = (tostring((compareOut or baseOut)[statData.labelStat] or "") .. "% (" .. tostring(statData.val or "") .. ")"),
 				deltaText = "",
 				polarity = "neutral",
 				labelColor = firstHexColor(statData.color or "^7"),
@@ -476,6 +528,28 @@ local function buildSidebarStats(baseOutput, compareOutput)
 			}
 		end
 	end
+end
+
+local function buildSidebarStats(baseOutput, compareOutput)
+	local rows = {}
+	if not build or not build.displayStats or not build.calcsTab or not build.calcsTab.mainEnv then
+		return rows
+	end
+	local mainEnv = build.calcsTab.mainEnv
+	local player = mainEnv.player
+	if player and player.mainSkill and player.mainSkill.minion and mainEnv.minion and build.minionDisplayStats and baseOutput and baseOutput.Minion then
+		appendDisplayStatRows(
+			rows,
+			build.minionDisplayStats,
+			mainEnv.minion,
+			baseOutput.Minion,
+			compareOutput and compareOutput.Minion or nil,
+			"minion",
+			"Minion.",
+			"Minion "
+		)
+	end
+	appendDisplayStatRows(rows, build.displayStats, player, baseOutput, compareOutput, nil, nil, nil)
 	return rows
 end
 
@@ -519,26 +593,36 @@ local function buildItemCardSections(item, cleanRaw)
 
 	local unparsedCount = 0
 	local sections = {}
-	local currentBlock = nil
 	local currentSection = nil
+	local pendingSplit = true
 	local unsupportedEsc = colorCodes and colorCodes.UNSUPPORTED or "^xF05050"
 
 	for _, line in ipairs(cardTooltip.lines or {}) do
-		if line.text and line.text ~= "" then
-			if line.text:find(unsupportedEsc, 1, true) then
-				unparsedCount = unparsedCount + 1
-			end
-			local blk = line.block or 1
-			if blk ~= currentBlock then
-				currentBlock = blk
-				currentSection = {
-					type = (#sections == 0) and "header" or ("block_" .. tostring(#sections + 1)),
-					lines = {},
-				}
-				sections[#sections + 1] = currentSection
-			end
+		if not line.text or line.text == "" or line.separatorImage ~= nil then
+			pendingSplit = true
+		else
+			local partsToEmit = {}
 			for part in (line.text .. "\n"):gmatch("([^\n]*)\n") do
 				if part ~= "" then
+					local plain = StripEscapes(part)
+					if not plain:match("^Tip:%s*") then
+						partsToEmit[#partsToEmit + 1] = part
+					end
+				end
+			end
+			if #partsToEmit > 0 then
+				if line.text:find(unsupportedEsc, 1, true) then
+					unparsedCount = unparsedCount + 1
+				end
+				if pendingSplit or not currentSection then
+					currentSection = {
+						type = (#sections == 0) and "header" or ("section_" .. tostring(#sections + 1)),
+						lines = {},
+					}
+					sections[#sections + 1] = currentSection
+					pendingSplit = false
+				end
+				for _, part in ipairs(partsToEmit) do
 					currentSection.lines[#currentSection.lines + 1] = {
 						size = line.size or 14,
 						center = not not line.center,
@@ -630,6 +714,7 @@ local function extractBasicNonEquippableCard(cleanRaw)
 		end
 	end
 	local name = titleLines[1] or "Item"
+	local rarityColor = firstHexColor((colorCodes and colorCodes[rarity]) or "^7")
 	return {
 		name = name,
 		baseName = titleLines[2] or name,
@@ -643,7 +728,7 @@ local function extractBasicNonEquippableCard(cleanRaw)
 			{
 				type = "header",
 				lines = {
-					{ size = 18, center = true, spans = { { text = name, color = "#C8C8C8" } } },
+					{ size = 18, center = true, spans = { { text = name, color = rarityColor } } },
 				},
 			},
 		},
@@ -696,6 +781,43 @@ local function sortCandidateEntries(a, b)
 	return false
 end
 
+local function isBoilerplateNoiseModLine(item, modLine)
+	if not modLine or not modLine.line then
+		return false
+	end
+	local plain = StripEscapes(modLine.line):match("^%s*(.-)%s*$") or ""
+	if plain == "Unidentified" then
+		return true
+	end
+	if item.base and item.base.charm and (not modLine.modList or #modLine.modList == 0) then
+		if plain:match("^Lasts .+ Seconds?$")
+			or plain:match("^Consumes %d+.- of %d+.- Charges on use$")
+			or plain:match("^Currently has %d+ Charges$")
+			or plain:match("^Used when ") then
+			return true
+		end
+	end
+	return false
+end
+
+local function sanitizeParsedItemModLines(item)
+	for _, list in ipairs({ item.implicitModLines, item.explicitModLines }) do
+		if type(list) == "table" then
+			local writeIdx = 1
+			for readIdx = 1, #list do
+				local ml = list[readIdx]
+				if not isBoilerplateNoiseModLine(item, ml) then
+					list[writeIdx] = ml
+					writeIdx = writeIdx + 1
+				end
+			end
+			for clearIdx = writeIdx, #list do
+				list[clearIdx] = nil
+			end
+		end
+	end
+end
+
 local function evaluateItem(rawText, qualityMode)
 	local cleanRaw = normalizeLineBreaks(rawText)
 	if not cleanRaw:match("Rarity:%s*%a+") and not cleanRaw:match("Item Class:%s*[^\n]+") then
@@ -721,6 +843,7 @@ local function evaluateItem(rawText, qualityMode)
 	end
 
 	state.lastItemRaw = rawText
+	sanitizeParsedItemModLines(item)
 	local qMode = qualityMode or state.qualityMode or "actual"
 	if qMode == "normalise20" and not item.corrupted then
 		item:NormaliseQuality()
@@ -748,6 +871,21 @@ local function evaluateItem(rawText, qualityMode)
 			item = item,
 			slotName = "Flask",
 			slotLabel = "Flask",
+			selItemId = 0,
+			selItem = nil,
+			isSameUnique = false,
+			output = out,
+			header = header,
+			displacedOffhand = nil,
+		}
+	elseif item.base.charm then
+		local out = calcFunc({ toggleCharm = item })
+		local active = build.calcsTab.mainEnv and build.calcsTab.mainEnv.charms and build.calcsTab.mainEnv.charms[item]
+		local header = active and "^7Deactivating this charm will give you:" or "^7Activating this charm will give you:"
+		candidatesRaw[#candidatesRaw + 1] = {
+			item = item,
+			slotName = "Charm",
+			slotLabel = "Charm",
 			selItemId = 0,
 			selItem = nil,
 			isSameUnique = false,
@@ -791,23 +929,6 @@ local function evaluateItem(rawText, qualityMode)
 					displacedOffhand = detectDisplacedOffhand(item, slot.slotName),
 				}
 			end
-		end
-
-		if item.base.charm and #candidatesRaw == 0 then
-			local out = calcFunc({ toggleCharm = item })
-			local active = build.calcsTab.mainEnv and build.calcsTab.mainEnv.charms and build.calcsTab.mainEnv.charms[item]
-			local header = active and "^7Deactivating this charm will give you:" or "^7Activating this charm will give you:"
-			candidatesRaw[#candidatesRaw + 1] = {
-				item = item,
-				slotName = "Charm",
-				slotLabel = "Charm",
-				selItemId = 0,
-				selItem = nil,
-				isSameUnique = false,
-				output = out,
-				header = header,
-				displacedOffhand = nil,
-			}
 		end
 	end
 
@@ -865,7 +986,7 @@ local function handleRequest(req)
 	if action == "ping" then
 		return {
 			ok = true,
-			version = launch and launch.versionNumber or "unknown",
+			version = resolvePobVersion(),
 			treeVersion = latestTreeVersion or "unknown",
 			hasCustomBuild = state.hasCustomBuild,
 		}
@@ -876,7 +997,11 @@ local function handleRequest(req)
 		end
 		state.buildName = req.buildName or "Imported Build"
 		state.lastItemRaw = nil
-		loadBuildFromXML(xmlText, state.buildName)
+		if GlobalCache and GlobalCache.cachedData and wipeGlobalCache then
+			wipeGlobalCache()
+		end
+		__mainObject__.main:SetMode("BUILD", false, state.buildName, xmlText, true)
+		runCallback("OnFrame")
 		state.hasCustomBuild = true
 		if req.savedLoadoutIndex and tonumber(req.savedLoadoutIndex) then
 			applyLoadout(tonumber(req.savedLoadoutIndex))
