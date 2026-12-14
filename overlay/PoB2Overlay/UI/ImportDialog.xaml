@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="PoB2 Overlay — Load or Import Build"
         Width="560"
-        Height="470"
+        Height="640"
         WindowStartupLocation="CenterScreen"
         Background="#12141A"
         Foreground="#E6E3DC"
@@ -80,6 +80,7 @@
     <Grid Margin="14">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
@@ -87,7 +88,26 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <DockPanel Grid.Row="0" Margin="0,0,0,6">
+        <Border Grid.Row="0" BorderBrush="#3A3F4B" BorderThickness="1" CornerRadius="3" Padding="10" Margin="0,0,0,12" Background="#171A22">
+            <StackPanel>
+                <TextBlock Text="Path of Exile 2 Account" FontWeight="SemiBold" Foreground="#D4AF6A" Margin="0,0,0,6" />
+                <DockPanel Margin="0,0,0,6">
+                    <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
+                        <Button x:Name="PoeLoginBtn" Content="Log in to Path of Exile" Padding="10,4" Margin="0,0,6,0" Click="PoeLoginBtn_Click" />
+                        <Button x:Name="PoeLogoutBtn" Content="Log out" Padding="10,4" Click="PoeLogoutBtn_Click" />
+                    </StackPanel>
+                    <TextBlock x:Name="PoeStatusLabel" VerticalAlignment="Center" TextWrapping="Wrap" Foreground="#B8B4AA" Margin="0,0,8,0" />
+                </DockPanel>
+                <DockPanel>
+                    <Button x:Name="PoeImportBtn" DockPanel.Dock="Right" Content="Import Character" Padding="10,4" Margin="6,0,0,0" Click="PoeImportBtn_Click" />
+                    <ComboBox x:Name="PoeCharacterBox" MinHeight="24" />
+                </DockPanel>
+                <TextBlock Margin="0,6,0,0" Foreground="#8A8679" TextWrapping="Wrap" FontSize="11"
+                           Text="The imported character stays loaded and is re-downloaded when the overlay starts and every 15 minutes. Read-only access to your characters; nothing is sent to the game." />
+            </StackPanel>
+        </Border>
+
+        <DockPanel Grid.Row="1" Margin="0,0,0,6">
             <TextBlock Text="Local PoB2 Builds Folder (*.xml)" FontWeight="SemiBold" Foreground="#D4AF6A" VerticalAlignment="Center" />
             <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" HorizontalAlignment="Right">
                 <Button x:Name="RefreshBtn" Content="Refresh" Padding="10,4" Margin="0,0,6,0" Click="RefreshBtn_Click" />
@@ -96,7 +116,7 @@
         </DockPanel>
 
         <ListBox x:Name="BuildsList"
-                 Grid.Row="1"
+                 Grid.Row="2"
                  Background="#1A1D26"
                  Foreground="#E6E3DC"
                  BorderBrush="#3A3F4B"
@@ -104,20 +124,20 @@
                  MouseDoubleClick="BuildsList_MouseDoubleClick" />
 
         <Button x:Name="LoadSelectedBtn"
-                Grid.Row="2"
+                Grid.Row="3"
                 Content="Load Selected Local Build"
                 Padding="10,6"
                 Margin="0,0,0,12"
                 Click="LoadSelectedBtn_Click" />
 
-        <TextBlock Grid.Row="3"
+        <TextBlock Grid.Row="4"
                    Text="Or paste PoB2 Share Code / pobb.in / maxroll / poe.ninja URL:"
                    FontWeight="SemiBold"
                    Foreground="#D4AF6A"
                    Margin="0,0,0,4" />
 
         <TextBox x:Name="CodeOrUrlBox"
-                 Grid.Row="4"
+                 Grid.Row="5"
                  Height="74"
                  TextWrapping="Wrap"
                  AcceptsReturn="True"
@@ -129,7 +149,7 @@
                  Padding="6"
                  Margin="0,0,0,8" />
 
-        <DockPanel Grid.Row="5">
+        <DockPanel Grid.Row="6">
             <TextBlock x:Name="StatusLabel" Foreground="#FF9922" VerticalAlignment="Center" TextWrapping="Wrap" MaxWidth="360" />
             <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" HorizontalAlignment="Right">
                 <Button x:Name="ImportBtn" Content="Import Code / URL" Padding="12,6" Margin="0,0,8,0" Click="ImportBtn_Click" />

@@ -104,6 +104,14 @@ public sealed record LoadBuildResponse(
     [property: JsonPropertyName("error")] string? Error = null
 );
 
+public sealed record ImportCharacterResponse(
+    [property: JsonPropertyName("ok")] bool Ok,
+    [property: JsonPropertyName("xml")] string? Xml,
+    [property: JsonPropertyName("buildMeta")] BuildMetaDto? BuildMeta,
+    [property: JsonPropertyName("baseStats")] IReadOnlyList<SidebarStatDto>? BaseStats,
+    [property: JsonPropertyName("error")] string? Error = null
+);
+
 public sealed record EvaluateItemResponse(
     [property: JsonPropertyName("ok")] bool Ok,
     [property: JsonPropertyName("kind")] string? Kind,

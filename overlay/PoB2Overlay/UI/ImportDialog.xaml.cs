@@ -3,19 +3,149 @@ using System.Windows;
 using System.Windows.Input;
 using PoB2Overlay.Builds;
 using PoB2Overlay.Models;
+using PoB2Overlay.PoeApi;
 
 namespace PoB2Overlay.UI;
 
 public partial class ImportDialog : Window
 {
     private readonly BuildLibraryService _buildLibrary;
+    private readonly PoeOAuthService? _poeAuth;
+    private readonly PoeApiClient? _poeApi;
     private IReadOnlyList<DiscoveredBuildFile> _discovered = Array.Empty<DiscoveredBuildFile>();
+    private IReadOnlyList<PoeCharacterSummary> _characters = Array.Empty<PoeCharacterSummary>();
+    private CancellationTokenSource? _signInCts;
 
-    public ImportDialog(BuildLibraryService buildLibrary)
+    public ImportDialog(BuildLibraryService buildLibrary, PoeOAuthService? poeAuth = null, PoeApiClient? poeApi = null)
     {
         _buildLibrary = buildLibrary;
+        _poeAuth = poeAuth;
+        _poeApi = poeApi;
         InitializeComponent();
         RefreshLocalBuilds();
+        Loaded += async (_, _) => await RefreshPoeAccountAsync();
+        Closed += (_, _) => _signInCts?.Cancel();
+    }
+
+    private void UpdatePoeControls(string? status = null)
+    {
+        bool configured = _poeAuth?.Config.IsConfigured == true && _poeApi is not null;
+        bool signedIn = configured && _poeAuth!.IsSignedIn;
+        PoeLoginBtn.IsEnabled = configured && !signedIn;
+        PoeLogoutBtn.IsEnabled = signedIn;
+        PoeCharacterBox.IsEnabled = signedIn && _characters.Count > 0;
+        PoeImportBtn.IsEnabled = signedIn && _characters.Count > 0;
+
+        if (status is not null)
+        {
+            PoeStatusLabel.Text = status;
+        }
+        else if (!configured)
+        {
+            PoeStatusLabel.Text = "Account import isn't set up in this build (it needs a Path of Exile API client id).";
+        }
+        else if (!signedIn)
+        {
+            PoeStatusLabel.Text = "Log in to import a character's gear, skills and passive tree.";
+        }
+        else
+        {
+            PoeStatusLabel.Text = $"Signed in as {_poeAuth!.Username ?? "your account"}.";
+        }
+    }
+
+    private async Task RefreshPoeAccountAsync()
+    {
+        UpdatePoeControls();
+        if (_poeAuth is null || _poeApi is null || !_poeAuth.Config.IsConfigured || !_poeAuth.IsSignedIn)
+        {
+            return;
+        }
+
+        try
+        {
+            PoeStatusLabel.Text = "Loading characters...";
+            _characters = await _poeApi.ListCharactersAsync();
+            PoeCharacterBox.Items.Clear();
+            foreach (var c in _characters)
+            {
+                PoeCharacterBox.Items.Add($"{c.Name}  (Lv {c.Level} {c.Class}{(string.IsNullOrEmpty(c.League) ? "" : ", " + c.League)})");
+            }
+
+            int idx = 0;
+            var activeName = (_buildLibrary.ActiveBuildKey ?? string.Empty).StartsWith("poe:", StringComparison.Ordinal)
+                ? _buildLibrary.ActiveBuildKey![4..]
+                : null;
+            if (activeName is not null)
+            {
+                int found = _characters.ToList().FindIndex(c => c.Name.Equals(activeName, StringComparison.OrdinalIgnoreCase));
+                idx = found >= 0 ? found : 0;
+            }
+            PoeCharacterBox.SelectedIndex = _characters.Count > 0 ? idx : -1;
+            UpdatePoeControls(_characters.Count == 0
+                ? $"Signed in as {_poeAuth.Username ?? "your account"}, but there are no Path of Exile 2 characters."
+                : null);
+        }
+        catch (Exception ex)
+        {
+            _characters = Array.Empty<PoeCharacterSummary>();
+            UpdatePoeControls(ex.Message);
+        }
+    }
+
+    private async void PoeLoginBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (_poeAuth is null)
+        {
+            return;
+        }
+
+        _signInCts?.Cancel();
+        _signInCts = new CancellationTokenSource();
+        PoeLoginBtn.IsEnabled = false;
+        PoeStatusLabel.Text = "Finish signing in in your browser...";
+        try
+        {
+            await _poeAuth.SignInAsync(_signInCts.Token);
+            await RefreshPoeAccountAsync();
+        }
+        catch (OperationCanceledException)
+        {
+            UpdatePoeControls();
+        }
+        catch (Exception ex)
+        {
+            UpdatePoeControls(ex.Message);
+        }
+    }
+
+    private void PoeLogoutBtn_Click(object sender, RoutedEventArgs e)
+    {
+        _poeAuth?.SignOut();
+        _characters = Array.Empty<PoeCharacterSummary>();
+        PoeCharacterBox.Items.Clear();
+        UpdatePoeControls("Logged out. To remove this app's access fully, revoke it under Manage Applications on pathofexile.com.");
+    }
+
+    private async void PoeImportBtn_Click(object sender, RoutedEventArgs e)
+    {
+        int i = PoeCharacterBox.SelectedIndex;
+        if (i < 0 || i >= _characters.Count)
+        {
+            return;
+        }
+
+        SetBusy(true, $"Importing {_characters[i].Name} from Path of Exile...");
+        try
+        {
+            LoadedBuild = await _buildLibrary.ActivatePoeCharacterAsync(_characters[i].Name);
+            DialogResult = true;
+            Close();
+        }
+        catch (Exception ex)
+        {
+            SetBusy(false, ex.Message);
+        }
     }
 
     public LoadBuildResponse? LoadedBuild { get; private set; }

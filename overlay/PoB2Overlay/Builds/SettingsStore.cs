@@ -15,6 +15,16 @@ public sealed class OverlaySettings
     public string QualityMode { get; set; } = "actual";
     public bool RestoreClipboard { get; set; }
     public bool ShowChangedStatsOnly { get; set; }
+    public bool FollowLatestLocalBuild { get; set; } = true;
+
+    // Path of Exile account import (official API, public OAuth client with PKCE).
+    // Client id / redirect URI / contact override the values baked into the release build.
+    public string? PoeApiClientId { get; set; }
+    public string? PoeApiRedirectUri { get; set; }
+    public string? PoeApiContact { get; set; }
+    public string? PoeAccountName { get; set; }
+    public string? PoeCharacterName { get; set; }
+    public DateTime? PoeCharacterLastSyncUtc { get; set; }
     public List<string> AllowlistedProcesses { get; set; } = new()
     {
         "PathOfExileSteam.exe",

@@ -1,6 +1,8 @@
 using System.IO;
+using System.Xml;
 using PoB2Overlay.Engine;
 using PoB2Overlay.Models;
+using PoB2Overlay.PoeApi;
 
 namespace PoB2Overlay.Builds;
 
@@ -13,6 +15,8 @@ public sealed class BuildLibraryService : IDisposable
     private readonly BuildImporter _importer;
     private readonly Func<string> _documentsDirProvider;
     private readonly object _watcherGate = new();
+
+    private readonly SemaphoreSlim _activationGate = new(1, 1);
 
     private FileSystemWatcher? _watcher;
     private CancellationTokenSource? _debounceCts;
@@ -32,7 +36,14 @@ public sealed class BuildLibraryService : IDisposable
 
     public event Action<LoadBuildResponse>? BuildReloaded;
 
+    /// <summary>Set when the Path of Exile account import is available in this build.</summary>
+    public PoeApiClient? PoeApi { get; set; }
+
     public string? ActiveBuildKey { get; private set; }
+
+    public const string SourceXmlFile = "XmlFile";
+    public const string SourceImportedCache = "ImportedCache";
+    public const string SourcePoeCharacter = "PoeCharacter";
 
     public string GetBuildsDirectory()
     {
@@ -42,8 +53,46 @@ public sealed class BuildLibraryService : IDisposable
             return Path.GetFullPath(settings.CustomBuildsFolderPath);
         }
 
-        string docs = _documentsDirProvider();
-        return Path.Combine(docs, "Path of Building (PoE2)", "Builds");
+        string pobUserDir = Path.Combine(_documentsDirProvider(), "Path of Building (PoE2)");
+        string? fromPob = ReadPob2BuildPath(Path.Combine(pobUserDir, "Settings.xml"));
+        if (fromPob is not null)
+        {
+            return fromPob;
+        }
+
+        return Path.Combine(pobUserDir, "Builds");
+    }
+
+    /// <summary>
+    /// PoB2 lets users move their build folder (Options → "Build save path"); it is stored as
+    /// &lt;Misc buildPath="..."/&gt; in Settings.xml.
+    /// </summary>
+    public static string? ReadPob2BuildPath(string settingsXmlPath)
+    {
+        try
+        {
+            if (!File.Exists(settingsXmlPath))
+            {
+                return null;
+            }
+            var doc = new XmlDocument { XmlResolver = null };
+            using (var fs = new FileStream(settingsXmlPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            using (var reader = XmlReader.Create(fs, new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit }))
+            {
+                doc.Load(reader);
+            }
+            string? path = (doc.SelectSingleNode("//Misc") as XmlElement)?.GetAttribute("buildPath");
+            if (string.IsNullOrWhiteSpace(path))
+            {
+                return null;
+            }
+            path = Path.GetFullPath(path.Trim());
+            return Directory.Exists(path) ? path : null;
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     public IReadOnlyList<DiscoveredBuildFile> DiscoverLocalBuilds()
@@ -67,14 +116,17 @@ public sealed class BuildLibraryService : IDisposable
     public async Task<LoadBuildResponse?> LoadInitialOrMostRecentBuildAsync(CancellationToken ct = default)
     {
         var settings = _settingsStore.Load();
-        if (string.Equals(settings.ActiveBuildSourceKind, "XmlFile", StringComparison.OrdinalIgnoreCase)
+        bool isXmlSource = string.Equals(settings.ActiveBuildSourceKind, SourceXmlFile, StringComparison.OrdinalIgnoreCase);
+
+        if (isXmlSource && !settings.FollowLatestLocalBuild
             && !string.IsNullOrWhiteSpace(settings.ActiveBuildPath)
             && File.Exists(settings.ActiveBuildPath))
         {
             return await ActivateXmlFileAsync(settings.ActiveBuildPath, ct).ConfigureAwait(false);
         }
 
-        if (string.Equals(settings.ActiveBuildSourceKind, "ImportedCache", StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(settings.ActiveBuildSourceKind, SourceImportedCache, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(settings.ActiveBuildSourceKind, SourcePoeCharacter, StringComparison.OrdinalIgnoreCase))
         {
             string? cached = _settingsStore.LoadCachedBuildXml();
             if (!string.IsNullOrWhiteSpace(cached))
@@ -83,16 +135,25 @@ public sealed class BuildLibraryService : IDisposable
                 ActiveBuildKey = buildKey;
                 int? savedLoadout = _settingsStore.GetSavedLoadout(buildKey);
                 string name = settings.ActiveBuildDisplayName ?? "Cached Build";
+                StopWatching();
                 return await _worker.LoadBuildXmlAsync(cached, name, savedLoadout, ct).ConfigureAwait(false);
             }
         }
 
-        var local = DiscoverLocalBuilds();
-        if (local.Count > 0)
+        // Newest PoB2 build in the folder; skip files that aren't PoE2 builds or can't be read.
+        foreach (var candidate in DiscoverLocalBuilds())
         {
-            return await ActivateXmlFileAsync(local[0].FullPath, ct).ConfigureAwait(false);
+            try
+            {
+                return await ActivateXmlFileAsync(candidate.FullPath, ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
+            {
+            }
         }
 
+        // Nothing usable yet: watch the folder so the first build saved in PoB2 is picked up.
+        StartWatching(null);
         return null;
     }
 
@@ -110,7 +171,7 @@ public sealed class BuildLibraryService : IDisposable
         var response = await _worker.LoadBuildXmlAsync(xml, buildName, savedLoadout, ct).ConfigureAwait(false);
 
         var settings = _settingsStore.Load();
-        settings.ActiveBuildSourceKind = "XmlFile";
+        settings.ActiveBuildSourceKind = SourceXmlFile;
         settings.ActiveBuildPath = fullPath;
         settings.ActiveBuildDisplayName = buildName;
         _settingsStore.Save(settings);
@@ -132,7 +193,7 @@ public sealed class BuildLibraryService : IDisposable
         var response = await _worker.LoadBuildXmlAsync(imported.Xml, imported.BuildName, savedLoadout, ct).ConfigureAwait(false);
 
         var settings = _settingsStore.Load();
-        settings.ActiveBuildSourceKind = "ImportedCache";
+        settings.ActiveBuildSourceKind = SourceImportedCache;
         settings.ActiveBuildPath = imported.SourceLabel;
         settings.ActiveBuildDisplayName = imported.BuildName;
         _settingsStore.Save(settings);
@@ -141,22 +202,88 @@ public sealed class BuildLibraryService : IDisposable
         return response;
     }
 
-    private void StartWatching(string fullPath)
+    public bool IsPoeCharacterActive
+        => string.Equals(_settingsStore.Load().ActiveBuildSourceKind, SourcePoeCharacter, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Downloads a PoE2 character from the official API and loads it as the active build.</summary>
+    public async Task<LoadBuildResponse> ActivatePoeCharacterAsync(string characterName, CancellationToken ct = default)
+    {
+        var api = PoeApi ?? throw new InvalidOperationException("Path of Exile account import is not available in this build.");
+        string json = await api.GetCharacterJsonAsync(characterName, ct).ConfigureAwait(false);
+
+        await _activationGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var imported = await _worker.ImportCharacterJsonAsync(json, characterName, ct).ConfigureAwait(false);
+            if (!imported.Ok || string.IsNullOrWhiteSpace(imported.Xml))
+            {
+                throw new InvalidDataException(imported.Error ?? "PoB2 could not import this character.");
+            }
+
+            StopWatching();
+            ActiveBuildKey = "poe:" + characterName.ToLowerInvariant();
+
+            var settings = _settingsStore.Load();
+            settings.ActiveBuildSourceKind = SourcePoeCharacter;
+            settings.ActiveBuildPath = null;
+            settings.ActiveBuildDisplayName = characterName;
+            settings.PoeCharacterName = characterName;
+            settings.PoeCharacterLastSyncUtc = DateTime.UtcNow;
+            _settingsStore.Save(settings);
+            _settingsStore.SaveCachedBuildXml(imported.Xml);
+
+            return new LoadBuildResponse(true, imported.BuildMeta, imported.BaseStats, imported.Error);
+        }
+        finally
+        {
+            _activationGate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Re-downloads the active PoE character if it was last synced more than <paramref name="minAge"/> ago.
+    /// Returns null when nothing was done.
+    /// </summary>
+    public async Task<LoadBuildResponse?> SyncActivePoeCharacterAsync(TimeSpan minAge, CancellationToken ct = default)
+    {
+        var settings = _settingsStore.Load();
+        if (PoeApi is null
+            || !string.Equals(settings.ActiveBuildSourceKind, SourcePoeCharacter, StringComparison.OrdinalIgnoreCase)
+            || string.IsNullOrWhiteSpace(settings.PoeCharacterName))
+        {
+            return null;
+        }
+        if (settings.PoeCharacterLastSyncUtc is { } last && DateTime.UtcNow - last < minAge)
+        {
+            return null;
+        }
+
+        var reloaded = await ActivatePoeCharacterAsync(settings.PoeCharacterName, ct).ConfigureAwait(false);
+        BuildReloaded?.Invoke(reloaded);
+        return reloaded;
+    }
+
+    /// <summary>
+    /// Watches the whole PoB2 builds folder. Saves to the active file reload it; when
+    /// <see cref="OverlaySettings.FollowLatestLocalBuild"/> is on, saving any other PoB2 build
+    /// switches the overlay to it.
+    /// </summary>
+    private void StartWatching(string? activeFullPath)
     {
         lock (_watcherGate)
         {
             StopWatchingUnsafe();
-            _activeXmlPath = fullPath;
-            string? dir = Path.GetDirectoryName(fullPath);
-            if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir))
+            _activeXmlPath = activeFullPath;
+            string dir = GetBuildsDirectory();
+            if (!Directory.Exists(dir))
             {
                 return;
             }
 
-            _watcher = new FileSystemWatcher(dir)
+            _watcher = new FileSystemWatcher(dir, "*.xml")
             {
                 NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName | NotifyFilters.Size,
-                IncludeSubdirectories = false,
+                IncludeSubdirectories = true,
                 EnableRaisingEvents = true
             };
             _watcher.Changed += OnWatcherEvent;
@@ -187,20 +314,29 @@ public sealed class BuildLibraryService : IDisposable
         _activeXmlPath = null;
     }
 
-    private void OnWatcherRenamed(object sender, RenamedEventArgs e)
-    {
-        if (string.Equals(e.FullPath, _activeXmlPath, StringComparison.OrdinalIgnoreCase))
-        {
-            ScheduleDebouncedReload(e.FullPath);
-        }
-    }
+    private void OnWatcherRenamed(object sender, RenamedEventArgs e) => OnBuildFileTouched(e.FullPath);
 
-    private void OnWatcherEvent(object sender, FileSystemEventArgs e)
+    private void OnWatcherEvent(object sender, FileSystemEventArgs e) => OnBuildFileTouched(e.FullPath);
+
+    private void OnBuildFileTouched(string path)
     {
-        if (string.Equals(e.FullPath, _activeXmlPath, StringComparison.OrdinalIgnoreCase))
+        if (!path.EndsWith(".xml", StringComparison.OrdinalIgnoreCase))
         {
-            ScheduleDebouncedReload(e.FullPath);
+            return;
         }
+
+        bool isActive = string.Equals(path, _activeXmlPath, StringComparison.OrdinalIgnoreCase);
+        if (!isActive)
+        {
+            var settings = _settingsStore.Load();
+            bool nothingLoaded = _activeXmlPath is null;
+            if (!settings.FollowLatestLocalBuild && !nothingLoaded)
+            {
+                return;
+            }
+        }
+
+        ScheduleDebouncedReload(path);
     }
 
     private void ScheduleDebouncedReload(string path)
@@ -219,13 +355,26 @@ public sealed class BuildLibraryService : IDisposable
             try
             {
                 await Task.Delay(300, token).ConfigureAwait(false);
-                string xml = await ReadFileWithRetryAsync(path, token).ConfigureAwait(false);
-                BuildImporter.ValidatePob2Xml(xml);
-                string buildName = Path.GetFileNameWithoutExtension(path);
-                string buildKey = SettingsStore.ComputeFileBuildKey(path);
-                int? savedLoadout = _settingsStore.GetSavedLoadout(buildKey);
-                var reloaded = await _worker.LoadBuildXmlAsync(xml, buildName, savedLoadout, token).ConfigureAwait(false);
-                _settingsStore.SaveCachedBuildXml(xml);
+                if (!File.Exists(path))
+                {
+                    return;
+                }
+                LoadBuildResponse reloaded;
+                if (string.Equals(path, _activeXmlPath, StringComparison.OrdinalIgnoreCase))
+                {
+                    string xml = await ReadFileWithRetryAsync(path, token).ConfigureAwait(false);
+                    BuildImporter.ValidatePob2Xml(xml);
+                    string buildName = Path.GetFileNameWithoutExtension(path);
+                    string buildKey = SettingsStore.ComputeFileBuildKey(path);
+                    int? savedLoadout = _settingsStore.GetSavedLoadout(buildKey);
+                    reloaded = await _worker.LoadBuildXmlAsync(xml, buildName, savedLoadout, token).ConfigureAwait(false);
+                    _settingsStore.SaveCachedBuildXml(xml);
+                }
+                else
+                {
+                    // A different build was saved in PoB2: switch the overlay to it.
+                    reloaded = await ActivateXmlFileAsync(path, CancellationToken.None).ConfigureAwait(false);
+                }
                 BuildReloaded?.Invoke(reloaded);
             }
             catch (OperationCanceledException)
@@ -233,7 +382,7 @@ public sealed class BuildLibraryService : IDisposable
             }
             catch
             {
-                // Ignore transient partial file writes during PoB2 save
+                // Ignore transient partial file writes during PoB2 save and non-PoE2 files
             }
         }, token);
     }
@@ -262,5 +411,6 @@ public sealed class BuildLibraryService : IDisposable
     public void Dispose()
     {
         StopWatching();
+        _activationGate.Dispose();
     }
 }

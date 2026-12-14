@@ -12,6 +12,7 @@ public interface ILuaEngineWorker : IAsyncDisposable
 {
     Task<PingResponse> PingAsync(CancellationToken ct = default);
     Task<LoadBuildResponse> LoadBuildXmlAsync(string xml, string buildName, int? savedLoadoutIndex = null, CancellationToken ct = default);
+    Task<ImportCharacterResponse> ImportCharacterJsonAsync(string characterJson, string buildName, CancellationToken ct = default);
     Task<EvaluateItemResponse> EvaluateItemAsync(string rawItemText, string qualityMode = "actual", CancellationToken ct = default);
     Task<SetContextResponse> SetContextAsync(SetContextRequest request, CancellationToken ct = default);
 }
@@ -52,6 +53,9 @@ public sealed class LuaEngineWorker : ILuaEngineWorker
 
     public Task<LoadBuildResponse> LoadBuildXmlAsync(string xml, string buildName, int? savedLoadoutIndex = null, CancellationToken ct = default)
         => DispatchAsync<LoadBuildResponse>(new { action = "load_build_xml", xml, buildName, savedLoadoutIndex }, ct);
+
+    public Task<ImportCharacterResponse> ImportCharacterJsonAsync(string characterJson, string buildName, CancellationToken ct = default)
+        => DispatchAsync<ImportCharacterResponse>(new { action = "import_character_json", characterJson, buildName }, ct);
 
     public Task<EvaluateItemResponse> EvaluateItemAsync(string rawItemText, string qualityMode = "actual", CancellationToken ct = default)
         => DispatchAsync<EvaluateItemResponse>(new { action = "evaluate_item", rawItemText, qualityMode }, ct);

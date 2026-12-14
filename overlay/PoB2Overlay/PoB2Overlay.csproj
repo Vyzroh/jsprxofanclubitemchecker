@@ -20,6 +20,19 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="7.0.1" />
+  </ItemGroup>
+
+  <!--
+    Path of Exile API (account import). Pass the OAuth client id GGG registered for this app:
+      dotnet publish ... -p:PoeApiClientId=yourclientid
+    Optional: -p:PoeApiRedirectUri=http://127.0.0.1:18732/callback  -p:PoeApiContact=you@example.com
+    Values in %LOCALAPPDATA%\PoB2Overlay\settings.json override these.
+  -->
+  <ItemGroup>
+    <AssemblyMetadata Include="PoeApiClientId" Value="$(PoeApiClientId)" />
+    <AssemblyMetadata Include="PoeApiRedirectUri" Value="$(PoeApiRedirectUri)" />
+    <AssemblyMetadata Include="PoeApiContact" Value="$(PoeApiContact)" />
   </ItemGroup>
 
   <ItemGroup>

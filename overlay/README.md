@@ -12,8 +12,10 @@ When hovering over an item in PoE2 and pressing **`Ctrl+D`**, a non-focus-steali
 
 1. Download and unzip `PoB2Overlay-win-x64.zip` anywhere (no `.NET` SDK or `git` installation needed; Windows 10/11 x64 + Evergreen WebView2 Runtime).
 2. In *Path of Exile 2*, set **Display Mode** to **Windowed Fullscreen** (or **Windowed**). *(Exclusive Fullscreen prevents any external overlay from drawing over the game.)*
-3. Run `PoB2Overlay.exe`. It sits quietly in the Windows system tray and auto-loads the newest `.xml` build in `Documents\Path of Building (PoE2)\Builds\` (including OneDrive-redirected Documents).
-   - No local `.xml`? Right-click the tray icon → **Select / Import Build...** and paste a PoB2 share code or `pobb.in` / `maxroll` / `poe.ninja` / `pob.codes` URL.
+3. Run `PoB2Overlay.exe`. It sits in the Windows system tray and loads your build automatically:
+   - **Path of Building (PoE2) users:** the newest PoE2 `.xml` build in your PoB2 build folder is loaded (`Documents\Path of Building (PoE2)\Builds\`, OneDrive-redirected Documents, or the custom **Build save path** set in PoB2's Options). Every time you save a build in PoB2 the overlay switches to it. Turn this off with the tray toggle **Follow Latest Saved PoB2 Build** to keep one build pinned.
+   - **Log in to Path of Exile:** right-click the tray icon → **Select / Import Build...** → **Log in to Path of Exile**, then pick a PoE2 character and press **Import Character**. Its gear, skills and passive tree are imported through the official Path of Exile API, kept as the active build, and re-downloaded when the overlay starts and every 15 minutes (or on demand with **Sync Character from Path of Exile** in the tray). Access is read-only (`account:characters`); log out in the dialog and revoke access any time under *Manage Applications* on pathofexile.com.
+   - Or paste a PoB2 share code or `pobb.in` / `maxroll` / `poe.ninja` / `pob.codes` URL in the same dialog.
 4. In PoE2, hover any item and press **`Ctrl+D`**:
    - **`Tab`** (or click slot pills): switch candidate slots (`Ring 1` / `Ring 2`, etc.) instantaneously.
    - **Header controls:** switch PoB2 **Loadouts** (e.g., Leveling vs. Endgame), **Main Skill**, **Weapon Set I / II / III**, **Actual Q / 20% Q**, and **All / Changed** stats.
@@ -22,7 +24,7 @@ When hovering over an item in PoE2 and pressing **`Ctrl+D`**, a non-focus-steali
 ### Troubleshooting & Third-Party Tool Rules
 - **UAC / Admin Privilege Mismatch:** Do not run PoE2 "As Administrator" unless `PoB2Overlay.exe` runs at the same level; Windows UIPI blocks non-elevated `Ctrl+D` hooks and clipboard capture over elevated games.
 - **Clipboard:** Each `Ctrl+D` reads the clipboard once. The optional tray setting **Restore Prior Clipboard** (off by default) adds a read of your own clipboard before the copy so it can put your text back.
-- **Third-party tool rules:** Designed to follow GGG's published rules for third-party tools; only Grinding Gear Games decides what is allowed. Strictly external `WS_EX_TOPMOST | WS_EX_NOACTIVATE` window + `Ctrl+D` → `Ctrl+C` clipboard text read + 100% local PoB2 evaluation (`0` server actions, zero memory reading, zero DLL/DirectX/Vulkan hooking, zero gameplay/mouse automation).
+- **Third-party tool rules:** Designed to follow GGG's published rules for third-party tools; only Grinding Gear Games decides what is allowed. Strictly external `WS_EX_TOPMOST | WS_EX_NOACTIVATE` window + `Ctrl+D` → `Ctrl+C` clipboard text read + 100% local PoB2 evaluation (optional read-only character download through the official API, `0` game actions, zero memory reading, zero DLL/DirectX/Vulkan hooking, zero gameplay/mouse automation).
 
 ---
 
@@ -39,6 +41,18 @@ dotnet test overlay/PoB2Overlay.sln -c Release --nologo
 powershell -ExecutionPolicy Bypass -File overlay/scripts/package-release.ps1
 ```
 
+### Path of Exile API Client Id
+
+Account import uses GGG's OAuth 2.1 authorization code flow for **public clients with PKCE** and never reuses Path of Building's own client. It needs this app's own OAuth client, registered with Grinding Gear Games (see the [developer docs](https://www.pathofexile.com/developer/docs); applications are granted by GGG and new applications may be closed). Register it as a public client with the `account:characters` scope and the redirect URI `http://127.0.0.1:18732/callback`.
+
+Bake the id into a release, or set it per machine in `%LOCALAPPDATA%\PoB2Overlay\settings.json` (`PoeApiClientId`, `PoeApiRedirectUri`, `PoeApiContact`):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File overlay/scripts/package-release.ps1 -PoeApiClientId yourclientid -PoeApiContact you@example.com
+```
+
+Without a client id the login button stays disabled and everything else works as before. Requests send the required `OAuth {clientId}/{version} (contact: ...)` User-Agent, follow the `X-Rate-Limit-*` / `Retry-After` headers (requests are held back locally before a limit would trip), and tokens are stored encrypted for the current Windows user (DPAPI).
+
 ### Pulling Upstream PoB2 Patch Updates
 All custom files are isolated to `src/OverlayBridge.lua`, `overlay/`, and `docs/superpowers/` with zero modifications to tracked PoB2 files (`git diff upstream-poe2/dev -- src runtime` stays empty):
 
@@ -49,4 +63,4 @@ git merge upstream-poe2/dev
 
 ---
 
-This is an unofficial fan tool. It is not affiliated with or endorsed by Grinding Gear Games.
+This product isn't affiliated with or endorsed by Grinding Gear Games in any way.
