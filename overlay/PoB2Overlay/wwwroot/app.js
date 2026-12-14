@@ -38,7 +38,8 @@ const state = {
   payload: null,
   selectedCandidateIdx: 0,
   showChangedOnly: false,
-  uipiWarning: false
+  uipiWarning: false,
+  notice: ""
 };
 
 function postToHost(msg) {
@@ -221,6 +222,20 @@ function renderSidebar(stats, candidate, hasCustomBuild) {
   }
 }
 
+// Changes the overlay's copy of the build only; nothing is sent to the game.
+function createEquipButton(candidate, prominent) {
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "pill equip-btn" + (prominent ? " action-btn" : "");
+  btn.textContent = `Equip in ${candidate.slotLabel}`;
+  btn.title = "Put this item in the build loaded in the overlay. Nothing changes in the game or in your PoB2 files.";
+  btn.addEventListener("click", () => {
+    btn.disabled = true;
+    postToHost({ type: "equip_item", slotName: candidate.slotName });
+  });
+  return btn;
+}
+
 function renderItemCard(card, candidate) {
   const rarity = (card && card.rarity) ? card.rarity.toUpperCase() : "NORMAL";
   itemCardEl.className = `item-card rarity-${rarity}`;
@@ -238,6 +253,12 @@ function renderItemCard(card, candidate) {
     }
   }
 
+  if (state.notice) {
+    const b = document.createElement("div");
+    b.className = "banner-green";
+    b.textContent = state.notice;
+    itemBannersEl.appendChild(b);
+  }
   if (card && card.unidentified) {
     const b = document.createElement("div");
     b.className = "banner-amber";
@@ -254,6 +275,9 @@ function renderItemCard(card, candidate) {
     const b = document.createElement("div");
     b.className = "banner-amber";
     b.textContent = candidate.emptySlotWarning;
+    if (candidate.canEquip) {
+      b.appendChild(createEquipButton(candidate, true));
+    }
     itemBannersEl.appendChild(b);
   }
   if (candidate && candidate.displacedOffhand) {
@@ -323,6 +347,10 @@ function renderDiffBlocks(candidates) {
           block.appendChild(div);
         }
       }
+    }
+    // The selected empty slot already has the button in its warning banner.
+    if (cand.canEquip && !(idx === 0 && cand.emptySlotWarning)) {
+      block.appendChild(createEquipButton(cand, false));
     }
     itemDiffEl.appendChild(block);
   });
@@ -460,7 +488,8 @@ if (window.chrome && window.chrome.webview) {
       }
 
       state.payload = evalPayload;
-      state.selectedCandidateIdx = 0;
+      state.notice = msg.notice || "";
+      state.selectedCandidateIdx = Math.max(0, (evalPayload.candidates || []).findIndex(c => c.slotName === msg.selectedSlot));
       renderPanels();
     } else if (msg.type === "toast") {
       state.uipiWarning = Boolean(msg.uipiWarning);

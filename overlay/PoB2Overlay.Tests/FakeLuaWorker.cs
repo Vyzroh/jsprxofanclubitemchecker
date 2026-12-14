@@ -43,5 +43,14 @@ internal sealed class FakeLuaWorker : ILuaEngineWorker
     public Task<SetContextResponse> SetContextAsync(SetContextRequest request, CancellationToken ct = default)
         => throw new NotSupportedException();
 
+    public const string EquippedXml = "<PathOfBuilding2><Build level=\"88\" className=\"Monk\"/><!-- equipped --></PathOfBuilding2>";
+
+    public bool FailEquip { get; set; }
+
+    public Task<EquipItemResponse> EquipItemAsync(string rawItemText, string slotName, CancellationToken ct = default)
+        => Task.FromResult(FailEquip
+            ? new EquipItemResponse(false, null, null, null, null, null, null, "no fit")
+            : new EquipItemResponse(true, EquippedXml, slotName, slotName, "Test Bow", null, null));
+
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 }

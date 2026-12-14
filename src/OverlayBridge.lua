@@ -733,8 +733,9 @@ local function detectEmptySlotWarning(slot, selItem)
 		return nil
 	end
 	return (slot.label or slot.slotName) .. " is empty in the loaded build, so this is compared against nothing. "
-		.. "If you do have an item there, the build was exported without it: "
-		.. "PoB2 0.25.0 and older leave out items added in 1.0."
+		.. "PoB2 0.25.0 and older leave out items added in 1.0. "
+		.. "If this is the item you are wearing, equip it here. "
+		.. "If not, press Ctrl+D on the one you are wearing and equip that first."
 end
 
 local function extractBasicNonEquippableCard(cleanRaw)
@@ -865,6 +866,41 @@ local function sanitizeParsedItemModLines(item)
 	end
 end
 
+-- Parses copied item text exactly as it is in game (no quality normalisation), or nil when it is not equippable.
+local function parseWornItem(rawText)
+	local item = new("Item"):Item(normalizeLineBreaks(rawText))
+	if not item or not item.base then
+		return nil
+	end
+	sanitizeParsedItemModLines(item)
+	item:BuildModList()
+	return item
+end
+
+-- PoB2 unequips the quiver when the bow is missing from the build. Returns the build's only unequipped
+-- quiver, so it can go back on with the bow; nil when there is none or the choice is ambiguous.
+local function findSpareQuiver()
+	local itemsTab = build.itemsTab
+	local equipped = {}
+	for _, itemSet in pairs(itemsTab.itemSets) do
+		for _, slot in pairs(itemSet) do
+			if type(slot) == "table" and slot.selItemId then
+				equipped[slot.selItemId] = true
+			end
+		end
+	end
+	local found = nil
+	for id, item in pairs(itemsTab.items) do
+		if item.type == "Quiver" and not equipped[id] then
+			if found then
+				return nil
+			end
+			found = item
+		end
+	end
+	return found
+end
+
 local function evaluateItem(rawText, qualityMode)
 	local cleanRaw = normalizeLineBreaks(rawText)
 	if not cleanRaw:match("Rarity:%s*%a+") and not cleanRaw:match("Item Class:%s*[^\n]+") then
@@ -905,6 +941,9 @@ local function evaluateItem(rawText, qualityMode)
 	local weaponSet = (build.calcsTab.mainEnv and build.calcsTab.mainEnv.weaponSet)
 		or (build.itemsTab.activeItemSet and build.itemsTab.activeItemSet.weaponSet)
 		or 1
+
+	local wornItem = state.hasCustomBuild and parseWornItem(rawText) or nil
+	local wornRaw = wornItem and wornItem:BuildRaw()
 
 	local candidatesRaw = {}
 	local isUnique = item.rarity == "UNIQUE" or item.rarity == "RELIC"
@@ -986,6 +1025,7 @@ local function evaluateItem(rawText, qualityMode)
 					header = header,
 					displacedOffhand = detectDisplacedOffhand(item, slot.slotName),
 					emptySlotWarning = detectEmptySlotWarning(slot, selItem),
+					canEquip = wornRaw ~= nil and not (selItem and selItem:BuildRaw() == wornRaw),
 				}
 			end
 		end
@@ -1023,6 +1063,7 @@ local function evaluateItem(rawText, qualityMode)
 			replacedItem = replacedDto,
 			displacedOffhand = c.displacedOffhand,
 			emptySlotWarning = c.emptySlotWarning,
+			canEquip = c.canEquip or false,
 			tooltipHeader = StripEscapes(c.header),
 			tooltipDiffLines = diffLines,
 			sidebarStats = buildSidebarStats(candBase, c.output),
@@ -1125,6 +1166,52 @@ local function handleRequest(req)
 			state.equippedQualityMode = req.equippedQualityMode
 		end
 		return evaluateItem(req.rawItemText or "", state.qualityMode)
+	elseif action == "equip_item" then
+		-- Puts the checked item into the loaded build. Only changes the overlay's copy of the build.
+		if not state.hasCustomBuild then
+			return { ok = false, error = "Load a PoB2 build first." }
+		end
+		local rawText = req.rawItemText or ""
+		local item = parseWornItem(rawText)
+		if not item then
+			return { ok = false, error = "This item cannot be equipped." }
+		end
+		local itemsTab = build.itemsTab
+		itemsTab:UpdateSockets()
+		local slot = itemsTab.slots[req.slotName or ""]
+		if not slot or slot.inactive or not itemsTab:IsItemValidForSlot(item, slot.slotName) then
+			return { ok = false, error = "This item does not fit in " .. tostring(req.slotName) .. "." }
+		end
+
+		itemsTab:AddItem(item, true)
+		slot:SetSelItemId(item.id)
+		local alsoEquipped = nil
+		if item.type == "Bow" and baseWeaponSlotName(slot.slotName) == "Weapon 1" then
+			local offhand = itemsTab.slots[weaponSetSlotName("Weapon 2", slot.weaponSet or 1)]
+			local quiver = offhand and (offhand.selItemId or 0) == 0 and findSpareQuiver()
+			if quiver then
+				offhand:SetSelItemId(quiver.id)
+				alsoEquipped = StripEscapes(quiver.name)
+			end
+		end
+		itemsTab:PopulateSlots()
+		itemsTab:AddUndoState()
+		build.buildFlag = true
+		runCallback("OnFrame")
+
+		local xmlText = build:SaveDB(state.buildName)
+		if not xmlText then
+			return { ok = false, error = "PoB2 could not save the updated build." }
+		end
+		return {
+			ok = true,
+			xml = xmlText,
+			slotName = slot.slotName,
+			slotLabel = slot.label or slot.slotName,
+			itemName = StripEscapes(item.name),
+			alsoEquipped = alsoEquipped,
+			evaluation = evaluateItem(rawText, state.qualityMode),
+		}
 	elseif action == "set_context" then
 		if req.loadoutIndex ~= nil then
 			applyLoadout(tonumber(req.loadoutIndex))

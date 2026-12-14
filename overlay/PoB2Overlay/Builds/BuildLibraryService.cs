@@ -42,6 +42,8 @@ public sealed class BuildLibraryService : IDisposable
     public string? ActiveBuildKey { get; private set; }
 
     public const string SourceXmlFile = "XmlFile";
+    /// <summary>A local PoB2 build with items equipped in the overlay. The edits live in the cache, never in the PoB2 file.</summary>
+    public const string SourceEditedXmlFile = "EditedXmlFile";
     public const string SourceImportedCache = "ImportedCache";
     public const string SourcePoeCharacter = "PoeCharacter";
 
@@ -116,7 +118,23 @@ public sealed class BuildLibraryService : IDisposable
     public async Task<LoadBuildResponse?> LoadInitialOrMostRecentBuildAsync(CancellationToken ct = default)
     {
         var settings = _settingsStore.Load();
-        bool isXmlSource = string.Equals(settings.ActiveBuildSourceKind, SourceXmlFile, StringComparison.OrdinalIgnoreCase);
+        bool isEditedXml = string.Equals(settings.ActiveBuildSourceKind, SourceEditedXmlFile, StringComparison.OrdinalIgnoreCase);
+        bool isXmlSource = isEditedXml
+            || string.Equals(settings.ActiveBuildSourceKind, SourceXmlFile, StringComparison.OrdinalIgnoreCase);
+
+        if (isEditedXml && !string.IsNullOrWhiteSpace(settings.ActiveBuildPath) && !HasLocalBuildNewerThanCache(settings))
+        {
+            string? edited = _settingsStore.LoadCachedBuildXml();
+            if (!string.IsNullOrWhiteSpace(edited))
+            {
+                string fileKey = SettingsStore.ComputeFileBuildKey(settings.ActiveBuildPath);
+                ActiveBuildKey = fileKey;
+                string editedName = settings.ActiveBuildDisplayName ?? Path.GetFileNameWithoutExtension(settings.ActiveBuildPath);
+                var loaded = await _worker.LoadBuildXmlAsync(edited, editedName, _settingsStore.GetSavedLoadout(fileKey), ct).ConfigureAwait(false);
+                StartWatching(settings.ActiveBuildPath);
+                return loaded;
+            }
+        }
 
         if (isXmlSource && !settings.FollowLatestLocalBuild
             && !string.IsNullOrWhiteSpace(settings.ActiveBuildPath)
@@ -200,6 +218,61 @@ public sealed class BuildLibraryService : IDisposable
         _settingsStore.SaveCachedBuildXml(imported.Xml);
 
         return response;
+    }
+
+    private bool HasLocalBuildNewerThanCache(OverlaySettings settings)
+    {
+        if (_settingsStore.CachedBuildWriteTimeUtc is not { } cachedAt)
+        {
+            return true;
+        }
+        if (File.Exists(settings.ActiveBuildPath) && File.GetLastWriteTimeUtc(settings.ActiveBuildPath) > cachedAt)
+        {
+            return true;
+        }
+        return settings.FollowLatestLocalBuild
+            && DiscoverLocalBuilds().FirstOrDefault() is { } newest
+            && newest.LastWriteTimeUtc > cachedAt;
+    }
+
+    /// <summary>
+    /// Equips an item in the overlay's copy of the active build and remembers it. The user's PoB2 file is not
+    /// modified; saving the build in PoB2 again replaces the overlay's copy.
+    /// </summary>
+    public async Task<EquipItemResponse> EquipItemAsync(string rawItemText, string slotName, CancellationToken ct = default)
+    {
+        await _activationGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var result = await _worker.EquipItemAsync(rawItemText, slotName, ct).ConfigureAwait(false);
+            if (!result.Ok || string.IsNullOrWhiteSpace(result.Xml))
+            {
+                return result;
+            }
+
+            _settingsStore.SaveCachedBuildXml(result.Xml);
+            var settings = _settingsStore.Load();
+            if (string.Equals(settings.ActiveBuildSourceKind, SourceXmlFile, StringComparison.OrdinalIgnoreCase))
+            {
+                settings.ActiveBuildSourceKind = SourceEditedXmlFile;
+                _settingsStore.Save(settings);
+            }
+            else if (string.Equals(settings.ActiveBuildSourceKind, SourceImportedCache, StringComparison.OrdinalIgnoreCase))
+            {
+                // Imported builds are keyed by content, so carry the chosen loadout over to the new key.
+                int? loadout = ActiveBuildKey is null ? null : _settingsStore.GetSavedLoadout(ActiveBuildKey);
+                ActiveBuildKey = SettingsStore.ComputeXmlBuildKey(result.Xml);
+                if (loadout is int index)
+                {
+                    _settingsStore.SetSavedLoadout(ActiveBuildKey, index);
+                }
+            }
+            return result;
+        }
+        finally
+        {
+            _activationGate.Release();
+        }
     }
 
     public bool IsPoeCharacterActive
@@ -369,6 +442,12 @@ public sealed class BuildLibraryService : IDisposable
                     int? savedLoadout = _settingsStore.GetSavedLoadout(buildKey);
                     reloaded = await _worker.LoadBuildXmlAsync(xml, buildName, savedLoadout, token).ConfigureAwait(false);
                     _settingsStore.SaveCachedBuildXml(xml);
+                    var settings = _settingsStore.Load();
+                    if (string.Equals(settings.ActiveBuildSourceKind, SourceEditedXmlFile, StringComparison.OrdinalIgnoreCase))
+                    {
+                        settings.ActiveBuildSourceKind = SourceXmlFile;
+                        _settingsStore.Save(settings);
+                    }
                 }
                 else
                 {

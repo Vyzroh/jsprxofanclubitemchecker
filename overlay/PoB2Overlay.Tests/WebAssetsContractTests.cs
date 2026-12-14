@@ -66,6 +66,9 @@ public sealed class WebAssetsContractTests
         Assert.Contains("evaluation", js);
         Assert.Contains("cycle_slot", js);
         Assert.Contains("set_context", js);
+        Assert.Contains("equip_item", js);
+        Assert.Contains("emptySlotWarning", js);
+        Assert.Contains("canEquip", js);
     }
 
     [Fact]

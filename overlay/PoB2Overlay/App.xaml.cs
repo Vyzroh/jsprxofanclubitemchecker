@@ -24,6 +24,7 @@ public partial class App : System.Windows.Application
     private ForegroundProcessFilter? _foregroundFilter;
     private ClipboardCaptureService? _clipboardService;
     private EvaluateItemResponse? _lastEvaluation;
+    private string? _lastItemRaw;
     private readonly SemaphoreSlim _itemCheckGate = new(1, 1);
     private HttpClient? _poeHttp;
     private PoeOAuthService? _poeAuth;
@@ -136,6 +137,7 @@ public partial class App : System.Windows.Application
         _hotkeyService.CycleSlotTriggered += () => Dispatcher.InvokeAsync(() => _overlayWindow.CycleSlot());
 
         _overlayWindow.ContextChangeRequested += req => Dispatcher.InvokeAsync(() => HandleContextChangeAsync(req));
+        _overlayWindow.EquipRequested += slotName => Dispatcher.InvokeAsync(() => HandleEquipAsync(slotName));
         _overlayWindow.ShowChangedOnlyToggled += val =>
         {
             var s = _settingsStore.Load();
@@ -243,7 +245,49 @@ public partial class App : System.Windows.Application
             }
 
             _lastEvaluation = eval;
+            _lastItemRaw = capture.RawItemText;
             _overlayWindow.ShowEvaluation(eval, settings.ShowChangedStatsOnly, uipiWarn, captureNewAnchor: false, allowNonPoeForeground: false);
+        }
+        finally
+        {
+            _itemCheckGate.Release();
+        }
+    }
+
+    private async Task HandleEquipAsync(string slotName)
+    {
+        if (_buildLibrary is null || _overlayWindow is null || _settingsStore is null || string.IsNullOrWhiteSpace(_lastItemRaw))
+        {
+            return;
+        }
+        if (!_itemCheckGate.Wait(0))
+        {
+            return;
+        }
+
+        try
+        {
+            var result = await _buildLibrary.EquipItemAsync(_lastItemRaw, slotName);
+            if (!result.Ok || result.Evaluation is null)
+            {
+                _overlayWindow.ShowToast("error", "Could not equip item", result.Error ?? "Unknown PoB2 error", 3000, false);
+                return;
+            }
+
+            _lastEvaluation = result.Evaluation;
+            string notice = $"Equipped {result.ItemName} in {result.SlotLabel}."
+                + (result.AlsoEquipped is null ? "" : $" Also put back your quiver: {result.AlsoEquipped}.");
+            _overlayWindow.ShowEvaluation(
+                result.Evaluation,
+                _settingsStore.Load().ShowChangedStatsOnly,
+                uipiWarning: false,
+                captureNewAnchor: false,
+                notice: notice,
+                selectedSlot: result.SlotName);
+        }
+        catch (Exception ex)
+        {
+            _overlayWindow.ShowToast("error", "Could not equip item", ex.Message, 3000, false);
         }
         finally
         {

@@ -604,5 +604,102 @@ Corrupted"""
         self.assertIn("Weapon 1 is empty", cand["emptySlotWarning"])
 
 
+    def test_11_equip_item_fills_empty_weapon_slot_and_survives_reload(self):
+        build_xml = """<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build level="82" targetVersion="0_1" className="Ranger" ascendClassName="Deadeye" mainSocketGroup="1"/>
+  <Tree activeSpec="1">
+    <Spec title="Default" treeVersion="1_0" classId="2" ascendClassId="1" nodes=""/>
+  </Tree>
+  <Skills activeSkillSet="1">
+    <SkillSet id="1" title="Default">
+      <Skill enabled="true" mainActiveSkill="1">
+        <Gem nameSpec="Tornado Shot" level="18" quality="0" enabled="true" gemId="Metadata/Items/Gems/SkillGemTornadoShot" skillId="TornadoShotPlayer"/>
+      </Skill>
+    </SkillSet>
+  </Skills>
+  <Items activeItemSet="1">
+    <Item id="1">Rarity: RARE
+Test Brand
+Broadhead Quiver
+Implicits: 0
++50 to maximum Life</Item>
+    <ItemSet id="1" title="Default" weaponSet="1">
+      <Slot name="Weapon 1" itemId="0"/>
+      <Slot name="Weapon 2" itemId="0"/>
+    </ItemSet>
+  </Items>
+  <Config activeConfigSet="1">
+    <ConfigSet id="1" title="Default"/>
+  </Config>
+</PathOfBuilding2>"""
+        # Detailed in-game copy format, as Ctrl+D captures it.
+        warbow = """Item Class: Bows
+Rarity: Rare
+Tempest Rain
+Warbow
+--------
+Quality: +40% (augmented)
+Physical Damage: 204-344 (augmented)
+Fire Damage: 6-9 (fire)
+Critical Hit Chance: 5.00%
+Attacks per Second: 1.10
+--------
+Requires: Level 75, 41 Str, 153 Dex
+--------
+Sockets: S S
+--------
+Item Level: 76
+--------
+18% increased Physical Damage (rune)
+Bow Attacks fire an additional Arrow (rune)
+--------
+{ Implicit Modifier }
++20% to Maximum Quality
+50% reduced Projectile Range
+--------
+{ Prefix Modifier "Vicious" (Tier: 5) \u2014 Damage, Physical, Attack }
+90(85-109)% increased Physical Damage
+{ Suffix Modifier "of the Vampire" (Tier: 1) \u2014 Life, Physical, Attack }
+Leeches 9.63(9-9.9)% of Physical Damage as Life
+--------
+Corrupted"""
+        new_bow = "Item Class: Bows\nRarity: RARE\nTest Nock\nGreatbow\nItem Level: 80\n59% increased Physical Damage"
+
+        def check(raw):
+            res = self.host.dispatch({"action": "evaluate_item", "rawItemText": raw, "qualityMode": "actual"})
+            self.assertEqual(res["kind"], "equippable")
+            return res["candidates"][0]
+
+        loaded = self.host.dispatch({"action": "load_build_xml", "xml": build_xml, "buildName": "Deadeye"})
+        self.assertTrue(loaded["ok"])
+        before = check(warbow)
+        self.assertTrue(before["canEquip"])
+        self.assertIn("Weapon 1 is empty", before["emptySlotWarning"])
+
+        wrong = self.host.dispatch({"action": "equip_item", "rawItemText": warbow, "slotName": "Helmet"})
+        self.assertFalse(wrong["ok"])
+
+        equipped = self.host.dispatch({"action": "equip_item", "rawItemText": warbow, "slotName": "Weapon 1"})
+        self.assertTrue(equipped["ok"], equipped.get("error"))
+        self.assertEqual(equipped["itemName"], "Tempest Rain, Warbow")
+        self.assertEqual(equipped["alsoEquipped"], "Test Brand, Broadhead Quiver")
+        same = equipped["evaluation"]["candidates"][0]
+        self.assertFalse(same["canEquip"])
+        self.assertIsNone(same.get("emptySlotWarning"))
+
+        def assert_replaces_warbow():
+            cand = check(new_bow)
+            self.assertIn("(replacing Tempest Rain, Warbow)", cand["tooltipHeader"])
+            dps = next(s for s in cand["sidebarStats"] if s["key"] == "TotalDPS")
+            self.assertNotEqual(dps["before"], "0.0")
+            return dps["before"]
+
+        dps_now = assert_replaces_warbow()
+        reloaded = self.host.dispatch({"action": "load_build_xml", "xml": equipped["xml"], "buildName": "Deadeye"})
+        self.assertTrue(reloaded["ok"])
+        self.assertEqual(assert_replaces_warbow(), dps_now)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

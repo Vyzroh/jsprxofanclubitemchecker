@@ -79,6 +79,7 @@ public partial class OverlayWindow : Window
 
     public bool SuppressAutoHide { get; set; }
     public event Action<SetContextRequest>? ContextChangeRequested;
+    public event Action<string>? EquipRequested;
     public event Action<bool>? ShowChangedOnlyToggled;
     public event Action? ImportDialogRequested;
 
@@ -182,6 +183,12 @@ public partial class OverlayWindow : Window
                         ContextChangeRequested?.Invoke(req);
                     }
                     break;
+                case "equip_item":
+                    if (root.TryGetProperty("slotName", out var slotProp) && slotProp.GetString() is { Length: > 0 } slotName)
+                    {
+                        EquipRequested?.Invoke(slotName);
+                    }
+                    break;
                 case "resize":
                     if ((_isVisibleToUser || _pendingReveal) &&
                         root.TryGetProperty("widthDip", out var wProp) &&
@@ -215,7 +222,9 @@ public partial class OverlayWindow : Window
         bool showChangedOnly,
         bool uipiWarning,
         bool captureNewAnchor,
-        bool allowNonPoeForeground = false)
+        bool allowNonPoeForeground = false,
+        string? notice = null,
+        string? selectedSlot = null)
     {
         _autoHideTimer.Stop();
         _allowNonPoeForeground = allowNonPoeForeground;
@@ -225,7 +234,7 @@ public partial class OverlayWindow : Window
             CaptureAnchorAtCursor();
         }
         BeginDeferredReveal(fallbackWidthDip: 780, fallbackHeightDip: 560);
-        var envelope = new HostEnvelope("evaluation", Payload: evaluation, ShowChangedOnly: showChangedOnly, UipiWarning: uipiWarning);
+        var envelope = new HostEnvelope("evaluation", Payload: evaluation, ShowChangedOnly: showChangedOnly, UipiWarning: uipiWarning, Notice: notice, SelectedSlot: selectedSlot);
         PostEnvelope(envelope);
     }
 

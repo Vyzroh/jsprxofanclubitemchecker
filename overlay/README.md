@@ -20,6 +20,7 @@ When hovering over an item in PoE2 and pressing **`Ctrl+D`**, a non-focus-steali
 4. In PoE2, hover any item and press **`Ctrl+D`**:
    - **`Tab`** (or click slot pills): switch candidate slots (`Ring 1` / `Ring 2`, etc.) instantaneously.
    - **Header controls:** switch PoB2 **Loadouts** (e.g., Leveling vs. Endgame), **Main Skill**, **Weapon Set I / II / III**, **Actual Q / 20% Q**, and **All / Changed** stats.
+   - **Equip in `<Slot>`:** puts the checked item into the build loaded in the overlay and remembers it. Use it on gear you are wearing when the build is missing it (PoB2 0.25.0 and older leave 1.0 items out of exports). It changes nothing in the game or in your PoB2 files; saving that build in PoB2 again replaces the overlay's copy.
    - **`Esc`**, **`×`**, or clicking back into PoE2 dismisses the overlay without stealing focus.
 
 ### Troubleshooting & Third-Party Tool Rules

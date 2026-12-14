@@ -57,7 +57,8 @@ public sealed record SlotCandidateDto(
     [property: JsonPropertyName("tooltipHeader")] string TooltipHeader,
     [property: JsonPropertyName("tooltipDiffLines")] IReadOnlyList<CardLine> TooltipDiffLines,
     [property: JsonPropertyName("sidebarStats")] IReadOnlyList<SidebarStatDto> SidebarStats,
-    [property: JsonPropertyName("emptySlotWarning")] string? EmptySlotWarning = null
+    [property: JsonPropertyName("emptySlotWarning")] string? EmptySlotWarning = null,
+    [property: JsonPropertyName("canEquip")] bool CanEquip = false
 );
 
 public sealed record LoadoutDto(
@@ -142,6 +143,17 @@ public sealed record SetContextResponse(
     [property: JsonPropertyName("error")] string? Error = null
 );
 
+public sealed record EquipItemResponse(
+    [property: JsonPropertyName("ok")] bool Ok,
+    [property: JsonPropertyName("xml")] string? Xml,
+    [property: JsonPropertyName("slotName")] string? SlotName,
+    [property: JsonPropertyName("slotLabel")] string? SlotLabel,
+    [property: JsonPropertyName("itemName")] string? ItemName,
+    [property: JsonPropertyName("alsoEquipped")] string? AlsoEquipped,
+    [property: JsonPropertyName("evaluation")] EvaluateItemResponse? Evaluation,
+    [property: JsonPropertyName("error")] string? Error = null
+);
+
 public sealed record HostEnvelope(
     [property: JsonPropertyName("type")] string Type,
     [property: JsonPropertyName("payload")] EvaluateItemResponse? Payload = null,
@@ -151,5 +163,7 @@ public sealed record HostEnvelope(
     [property: JsonPropertyName("level")] string? Level = null,
     [property: JsonPropertyName("title")] string? Title = null,
     [property: JsonPropertyName("detail")] string? Detail = null,
-    [property: JsonPropertyName("autoHideMs")] int AutoHideMs = 0
+    [property: JsonPropertyName("autoHideMs")] int AutoHideMs = 0,
+    [property: JsonPropertyName("notice")] string? Notice = null,
+    [property: JsonPropertyName("selectedSlot")] string? SelectedSlot = null
 );

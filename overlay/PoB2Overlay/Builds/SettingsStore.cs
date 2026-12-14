@@ -122,6 +122,10 @@ public sealed class SettingsStore
         }
     }
 
+    /// <summary>When the cached build was last written, or null when there is none.</summary>
+    public DateTime? CachedBuildWriteTimeUtc
+        => File.Exists(_cachedBuildPath) ? File.GetLastWriteTimeUtc(_cachedBuildPath) : null;
+
     public static string ComputeFileBuildKey(string xmlPath)
         => "file:" + Path.GetFullPath(xmlPath).ToLowerInvariant();
 
