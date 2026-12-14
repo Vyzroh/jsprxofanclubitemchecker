@@ -713,6 +713,30 @@ local function detectDisplacedOffhand(item, slotName)
 	return StripEscapes(selItem2.name or selItem2.baseName or "Offhand")
 end
 
+-- Slots a finished character always fills. Weapon 2, Ring 3, flasks etc. are often empty on purpose.
+local CORE_SLOTS = {
+	["Weapon 1"] = true,
+	["Helmet"] = true,
+	["Body Armour"] = true,
+	["Gloves"] = true,
+	["Boots"] = true,
+	["Amulet"] = true,
+	["Belt"] = true,
+	["Ring 1"] = true,
+	["Ring 2"] = true,
+}
+
+-- PoB2's character import silently skips items whose base it does not know, so share codes made with
+-- a PoB2 release older than the item's base arrive with that slot empty.
+local function detectEmptySlotWarning(slot, selItem)
+	if selItem or not state.hasCustomBuild or not CORE_SLOTS[baseWeaponSlotName(slot.slotName)] then
+		return nil
+	end
+	return (slot.label or slot.slotName) .. " is empty in the loaded build, so this is compared against nothing. "
+		.. "If you do have an item there, the build was exported without it: "
+		.. "PoB2 0.25.0 and older leave out items added in 1.0."
+end
+
 local function extractBasicNonEquippableCard(cleanRaw)
 	local lines = {}
 	for line in cleanRaw:gmatch("[^\n]+") do
@@ -961,6 +985,7 @@ local function evaluateItem(rawText, qualityMode)
 					compareBase = compareBase,
 					header = header,
 					displacedOffhand = detectDisplacedOffhand(item, slot.slotName),
+					emptySlotWarning = detectEmptySlotWarning(slot, selItem),
 				}
 			end
 		end
@@ -997,6 +1022,7 @@ local function evaluateItem(rawText, qualityMode)
 			isBest = (idx == 1),
 			replacedItem = replacedDto,
 			displacedOffhand = c.displacedOffhand,
+			emptySlotWarning = c.emptySlotWarning,
 			tooltipHeader = StripEscapes(c.header),
 			tooltipDiffLines = diffLines,
 			sidebarStats = buildSidebarStats(candBase, c.output),

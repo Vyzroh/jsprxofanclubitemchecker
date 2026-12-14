@@ -87,5 +87,6 @@ public sealed class WebAssetsContractTests
         Assert.Equal(2, payload.GetProperty("buildMeta").GetProperty("loadouts").GetArrayLength());
         Assert.True(payload.GetProperty("itemCard").GetProperty("sections").GetArrayLength() > 0);
         Assert.True(payload.GetProperty("candidates").GetArrayLength() > 0);
+        Assert.Contains("is empty in the loaded build", payload.GetProperty("candidates")[0].GetProperty("emptySlotWarning").GetString());
     }
 }

@@ -56,7 +56,8 @@ public sealed record SlotCandidateDto(
     [property: JsonPropertyName("displacedOffhand")] string? DisplacedOffhand,
     [property: JsonPropertyName("tooltipHeader")] string TooltipHeader,
     [property: JsonPropertyName("tooltipDiffLines")] IReadOnlyList<CardLine> TooltipDiffLines,
-    [property: JsonPropertyName("sidebarStats")] IReadOnlyList<SidebarStatDto> SidebarStats
+    [property: JsonPropertyName("sidebarStats")] IReadOnlyList<SidebarStatDto> SidebarStats,
+    [property: JsonPropertyName("emptySlotWarning")] string? EmptySlotWarning = null
 );
 
 public sealed record LoadoutDto(

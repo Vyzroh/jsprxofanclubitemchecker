@@ -536,5 +536,73 @@ Unidentified"""
         self.assertTrue(any(s["key"] == "Minion.TotalDPS" for s in minion_rows))
 
 
+    def test_10_equipped_1_0_bow_is_compared_and_missing_weapon_warns(self):
+        build_xml = """<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build level="82" targetVersion="0_1" className="Ranger" ascendClassName="Deadeye" mainSocketGroup="1"/>
+  <Tree activeSpec="1">
+    <Spec title="Default" treeVersion="1_0" classId="2" ascendClassId="1" nodes=""/>
+  </Tree>
+  <Skills activeSkillSet="1">
+    <SkillSet id="1" title="Default">
+      <Skill enabled="true" mainActiveSkill="1">
+        <Gem nameSpec="Tornado Shot" level="18" quality="0" enabled="true" gemId="Metadata/Items/Gems/SkillGemTornadoShot" skillId="TornadoShotPlayer"/>
+      </Skill>
+    </SkillSet>
+  </Skills>
+  <Items activeItemSet="1">
+    <Item id="1">Rarity: RARE
+Test Rain
+Warbow
+Quality: 40
+Implicits: 2
++20% to Maximum Quality
+50% reduced Projectile Range
+90% increased Physical Damage
+Adds 24 to 41 Physical Damage
+Corrupted</Item>
+    <ItemSet id="1" title="Default" weaponSet="1">
+      <Slot name="Weapon 1" itemId="1"/>
+    </ItemSet>
+  </Items>
+  <Config activeConfigSet="1">
+    <ConfigSet id="1" title="Default"/>
+  </Config>
+</PathOfBuilding2>"""
+        new_bow = """Item Class: Bows
+Rarity: RARE
+Test Nock
+Greatbow
+Quality: +40%
+Item Level: 80
++20% to Maximum Quality (implicit)
+50% reduced Projectile Range (implicit)
+59% increased Physical Damage
+Adds 19 to 34 Physical Damage
+Corrupted"""
+
+        def evaluate(xml):
+            loaded = self.host.dispatch({"action": "load_build_xml", "xml": xml, "buildName": "Deadeye"})
+            self.assertTrue(loaded["ok"])
+            res = self.host.dispatch({"action": "evaluate_item", "rawItemText": new_bow, "qualityMode": "actual"})
+            self.assertEqual(res["kind"], "equippable")
+            self.assertEqual(len(res["candidates"]), 1)
+            cand = res["candidates"][0]
+            return cand, next(s for s in cand["sidebarStats"] if s["key"] == "TotalDPS")
+
+        cand, dps = evaluate(build_xml)
+        self.assertEqual(cand["replacedItem"]["name"], "Test Rain, Warbow")
+        self.assertNotEqual(dps["before"], "0.0")
+        self.assertIsNone(cand.get("emptySlotWarning"))
+
+        # What PoB2 0.25.0 exports for the same character: it does not know Warbow and drops the item.
+        start, end = build_xml.index("    <Item id="), build_xml.index("    <ItemSet ")
+        stripped = build_xml[:start] + build_xml[end:].replace('      <Slot name="Weapon 1" itemId="1"/>\n', "")
+        cand, dps = evaluate(stripped)
+        self.assertIsNone(cand.get("replacedItem"))
+        self.assertEqual(dps["before"], "0.0")
+        self.assertIn("Weapon 1 is empty", cand["emptySlotWarning"])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

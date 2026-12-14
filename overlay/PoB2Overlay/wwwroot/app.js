@@ -250,6 +250,12 @@ function renderItemCard(card, candidate) {
     b.textContent = `${card.unparsedModCount} mod(s) not yet supported in PoB2`;
     itemBannersEl.appendChild(b);
   }
+  if (candidate && candidate.emptySlotWarning) {
+    const b = document.createElement("div");
+    b.className = "banner-amber";
+    b.textContent = candidate.emptySlotWarning;
+    itemBannersEl.appendChild(b);
+  }
   if (candidate && candidate.displacedOffhand) {
     const b = document.createElement("div");
     b.className = "banner-amber";
