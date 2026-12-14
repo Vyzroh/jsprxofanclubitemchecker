@@ -235,7 +235,7 @@ public partial class App : System.Windows.Application
                 return;
             }
 
-            var eval = await _luaWorker.EvaluateItemAsync(capture.RawItemText, settings.QualityMode);
+            var eval = await _luaWorker.EvaluateItemAsync(capture.RawItemText, settings.QualityMode, equippedQualityMode: settings.EquippedQualityMode);
             if (!eval.Ok)
             {
                 _overlayWindow.ShowToast("error", "Evaluation error", eval.Error ?? "Unknown PoB2 calculation error", 2500, uipiWarn);
@@ -264,6 +264,11 @@ public partial class App : System.Windows.Application
             settings.QualityMode = req.QualityMode;
             _settingsStore.Save(settings);
             _trayController.UpdateQualityChecked(req.QualityMode == "normalise20");
+        }
+        if (req.EquippedQualityMode is "actual" or "normalise20")
+        {
+            settings.EquippedQualityMode = req.EquippedQualityMode;
+            _settingsStore.Save(settings);
         }
 
         if (req.LoadoutIndex is int loIdx && !string.IsNullOrEmpty(_buildLibrary.ActiveBuildKey))

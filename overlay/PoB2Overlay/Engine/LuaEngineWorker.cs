@@ -13,7 +13,7 @@ public interface ILuaEngineWorker : IAsyncDisposable
     Task<PingResponse> PingAsync(CancellationToken ct = default);
     Task<LoadBuildResponse> LoadBuildXmlAsync(string xml, string buildName, int? savedLoadoutIndex = null, CancellationToken ct = default);
     Task<ImportCharacterResponse> ImportCharacterJsonAsync(string characterJson, string buildName, CancellationToken ct = default);
-    Task<EvaluateItemResponse> EvaluateItemAsync(string rawItemText, string qualityMode = "actual", CancellationToken ct = default);
+    Task<EvaluateItemResponse> EvaluateItemAsync(string rawItemText, string qualityMode = "actual", CancellationToken ct = default, string equippedQualityMode = "actual");
     Task<SetContextResponse> SetContextAsync(SetContextRequest request, CancellationToken ct = default);
 }
 
@@ -57,8 +57,8 @@ public sealed class LuaEngineWorker : ILuaEngineWorker
     public Task<ImportCharacterResponse> ImportCharacterJsonAsync(string characterJson, string buildName, CancellationToken ct = default)
         => DispatchAsync<ImportCharacterResponse>(new { action = "import_character_json", characterJson, buildName }, ct);
 
-    public Task<EvaluateItemResponse> EvaluateItemAsync(string rawItemText, string qualityMode = "actual", CancellationToken ct = default)
-        => DispatchAsync<EvaluateItemResponse>(new { action = "evaluate_item", rawItemText, qualityMode }, ct);
+    public Task<EvaluateItemResponse> EvaluateItemAsync(string rawItemText, string qualityMode = "actual", CancellationToken ct = default, string equippedQualityMode = "actual")
+        => DispatchAsync<EvaluateItemResponse>(new { action = "evaluate_item", rawItemText, qualityMode, equippedQualityMode }, ct);
 
     public Task<SetContextResponse> SetContextAsync(SetContextRequest request, CancellationToken ct = default)
         => DispatchAsync<SetContextResponse>(new
@@ -68,7 +68,8 @@ public sealed class LuaEngineWorker : ILuaEngineWorker
             weaponSet = request.WeaponSet,
             useSecondWeaponSet = request.UseSecondWeaponSet,
             mainSocketGroup = request.MainSocketGroup,
-            qualityMode = request.QualityMode
+            qualityMode = request.QualityMode,
+            equippedQualityMode = request.EquippedQualityMode
         }, ct);
 
     private async Task<T> DispatchAsync<T>(object requestPayload, CancellationToken ct)

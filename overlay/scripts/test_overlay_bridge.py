@@ -499,6 +499,13 @@ Unidentified"""
         self.assertTrue(norm20["buildMeta"]["useSecondWeaponSet"])
         self.assertEqual(norm20["buildMeta"]["weaponSet"], 2)
         self.assertEqual(norm20["evaluation"]["itemCard"]["quality"], 20)
+
+        eq20 = self.host.dispatch({"action": "set_context", "equippedQualityMode": "normalise20"})
+        self.assertTrue(eq20["ok"])
+        self.assertEqual(eq20["buildMeta"]["equippedQualityMode"], "normalise20")
+        self.assertEqual(eq20["buildMeta"]["qualityMode"], "normalise20")
+        eq_actual = self.host.dispatch({"action": "set_context", "equippedQualityMode": "actual"})
+        self.assertEqual(eq_actual["buildMeta"]["equippedQualityMode"], "actual")
         self.assertLess(elapsed_ms, 50.0)
 
     def test_9_minion_build_prepends_minion_sidebar_stats(self):

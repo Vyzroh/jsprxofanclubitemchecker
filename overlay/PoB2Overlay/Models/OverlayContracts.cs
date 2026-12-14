@@ -86,7 +86,8 @@ public sealed record BuildMetaDto(
     [property: JsonPropertyName("skills")] IReadOnlyList<SkillOptionDto> Skills,
     [property: JsonPropertyName("loadouts")] IReadOnlyList<LoadoutDto> Loadouts,
     [property: JsonPropertyName("activeLoadoutIndex")] int ActiveLoadoutIndex,
-    [property: JsonPropertyName("qualityMode")] string QualityMode
+    [property: JsonPropertyName("qualityMode")] string QualityMode,
+    [property: JsonPropertyName("equippedQualityMode")] string EquippedQualityMode = "actual"
 );
 
 public sealed record PingResponse(
@@ -128,7 +129,8 @@ public sealed record SetContextRequest(
     [property: JsonPropertyName("weaponSet")] int? WeaponSet = null,
     [property: JsonPropertyName("useSecondWeaponSet")] bool? UseSecondWeaponSet = null,
     [property: JsonPropertyName("mainSocketGroup")] int? MainSocketGroup = null,
-    [property: JsonPropertyName("qualityMode")] string? QualityMode = null
+    [property: JsonPropertyName("qualityMode")] string? QualityMode = null,
+    [property: JsonPropertyName("equippedQualityMode")] string? EquippedQualityMode = null
 );
 
 public sealed record SetContextResponse(

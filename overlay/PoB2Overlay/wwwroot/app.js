@@ -13,6 +13,7 @@ const skillMenu = document.getElementById("skill-menu");
 const weaponSetButtons = [...document.querySelectorAll("[data-weapon-set]")];
 const weaponSet3Btn = document.getElementById("weapon-set-3");
 const qualityButtons = [...document.querySelectorAll("[data-quality]")];
+const equippedQualityButtons = [...document.querySelectorAll("[data-equipped-quality]")];
 const slotTabs = document.getElementById("slot-tabs");
 const closeBtn = document.getElementById("close-btn");
 const uipiBanner = document.getElementById("uipi-banner");
@@ -121,6 +122,10 @@ function renderControlBar(meta, candidates) {
 
   for (const btn of qualityButtons) {
     btn.classList.toggle("active", btn.dataset.quality === (meta.qualityMode || "actual"));
+  }
+
+  for (const btn of equippedQualityButtons) {
+    btn.classList.toggle("active", btn.dataset.equippedQuality === (meta.equippedQualityMode || "actual"));
   }
 
   slotTabs.innerHTML = "";
@@ -396,6 +401,12 @@ for (const btn of weaponSetButtons) {
 for (const btn of qualityButtons) {
   btn.addEventListener("click", () => {
     postToHost({ type: "set_context", qualityMode: btn.dataset.quality });
+  });
+}
+
+for (const btn of equippedQualityButtons) {
+  btn.addEventListener("click", () => {
+    postToHost({ type: "set_context", equippedQualityMode: btn.dataset.equippedQuality });
   });
 }
 

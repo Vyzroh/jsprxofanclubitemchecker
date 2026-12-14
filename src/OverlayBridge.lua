@@ -159,8 +159,30 @@ local state = {
 	hasCustomBuild = false,
 	buildName = "New Build",
 	qualityMode = "actual",
+	equippedQualityMode = "actual",
 	lastItemRaw = nil,
 }
+
+local function isValidQualityMode(mode)
+	return mode == "actual" or mode == "normalise20"
+end
+
+-- Returns a copy of an equipped item raised to 20% quality, or nil when that changes nothing.
+local function normalisedEquippedCopy(selItem)
+	if not selItem or not selItem.base or selItem.corrupted then
+		return nil
+	end
+	local ok, copy = pcall(function()
+		local c = new("Item"):Item(selItem:BuildRaw())
+		c:NormaliseQuality()
+		c:BuildModList()
+		return c
+	end)
+	if not ok or not copy or not copy.base or (copy.quality or 0) == (selItem.quality or 0) then
+		return nil
+	end
+	return copy
+end
 
 local SHORT_COLORS = {
 	["0"] = "#000000",
@@ -373,6 +395,7 @@ local function getBuildMeta()
 		loadouts = loadoutPayload,
 		activeLoadoutIndex = activeLoadoutIndex,
 		qualityMode = state.qualityMode,
+		equippedQualityMode = state.equippedQualityMode,
 	}
 end
 
@@ -902,6 +925,13 @@ local function evaluateItem(rawText, qualityMode)
 				and slotShown then
 				local selItem = build.itemsTab.items[slot.selItemId]
 				local out = calcFunc({ repSlotName = slot.slotName, repItem = (item ~= selItem) and item or nil })
+				local compareBase = nil
+				if state.equippedQualityMode == "normalise20" and item ~= selItem then
+					local selCopy = normalisedEquippedCopy(selItem)
+					if selCopy then
+						compareBase = calcFunc({ repSlotName = slot.slotName, repItem = selCopy })
+					end
+				end
 				local isSameUnique = isUnique and selItem and item.name == selItem.name
 				if isUnique and isSameUnique and item.limit then
 					currentSameUniqueCount = currentSameUniqueCount + 1
@@ -917,6 +947,9 @@ local function evaluateItem(rawText, qualityMode)
 						selItem and ("\n(replacing " .. (colorCodes[selItem.rarity] or "^7") .. selItem.name .. "^7)") or ""
 					)
 				end
+				if compareBase then
+					header = header .. "\n^8(equipped item shown at 20% quality)"
+				end
 				candidatesRaw[#candidatesRaw + 1] = {
 					item = item,
 					slotName = slot.slotName,
@@ -925,6 +958,7 @@ local function evaluateItem(rawText, qualityMode)
 					selItem = selItem,
 					isSameUnique = isSameUnique,
 					output = out,
+					compareBase = compareBase,
 					header = header,
 					displacedOffhand = detectDisplacedOffhand(item, slot.slotName),
 				}
@@ -947,7 +981,8 @@ local function evaluateItem(rawText, qualityMode)
 	local candidates = {}
 	for idx, c in ipairs(candidatesRaw) do
 		local tip = new("Tooltip"):Tooltip()
-		build:AddStatComparesToTooltip(tip, calcBase, c.output, c.header)
+		local candBase = c.compareBase or calcBase
+		build:AddStatComparesToTooltip(tip, candBase, c.output, c.header)
 		local diffLines = buildTooltipLines(tip)
 		local replacedDto = nil
 		if c.selItem then
@@ -964,7 +999,7 @@ local function evaluateItem(rawText, qualityMode)
 			displacedOffhand = c.displacedOffhand,
 			tooltipHeader = StripEscapes(c.header),
 			tooltipDiffLines = diffLines,
-			sidebarStats = buildSidebarStats(calcBase, c.output),
+			sidebarStats = buildSidebarStats(candBase, c.output),
 		}
 	end
 
@@ -1057,8 +1092,11 @@ local function handleRequest(req)
 			baseStats = buildSidebarStats(baseOutput, nil),
 		}
 	elseif action == "evaluate_item" then
-		if req.qualityMode == "actual" or req.qualityMode == "normalise20" then
+		if isValidQualityMode(req.qualityMode) then
 			state.qualityMode = req.qualityMode
+		end
+		if isValidQualityMode(req.equippedQualityMode) then
+			state.equippedQualityMode = req.equippedQualityMode
 		end
 		return evaluateItem(req.rawItemText or "", state.qualityMode)
 	elseif action == "set_context" then
@@ -1084,8 +1122,11 @@ local function handleRequest(req)
 			local idx = math.max(1, math.min(#build.skillsTab.socketGroupList, tonumber(req.mainSocketGroup) or 1))
 			build.mainSocketGroup = idx
 		end
-		if req.qualityMode == "actual" or req.qualityMode == "normalise20" then
+		if isValidQualityMode(req.qualityMode) then
 			state.qualityMode = req.qualityMode
+		end
+		if isValidQualityMode(req.equippedQualityMode) then
+			state.equippedQualityMode = req.equippedQualityMode
 		end
 		build.buildFlag = true
 		runCallback("OnFrame")

@@ -37,7 +37,7 @@ internal sealed class FakeLuaWorker : ILuaEngineWorker
         return Task.FromResult(new ImportCharacterResponse(true, xml, Meta(buildName, null), Array.Empty<SidebarStatDto>()));
     }
 
-    public Task<EvaluateItemResponse> EvaluateItemAsync(string rawItemText, string qualityMode = "actual", CancellationToken ct = default)
+    public Task<EvaluateItemResponse> EvaluateItemAsync(string rawItemText, string qualityMode = "actual", CancellationToken ct = default, string equippedQualityMode = "actual")
         => throw new NotSupportedException();
 
     public Task<SetContextResponse> SetContextAsync(SetContextRequest request, CancellationToken ct = default)
