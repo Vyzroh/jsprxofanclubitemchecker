@@ -25,6 +25,11 @@ public sealed class OverlaySettings
     public string NegativeColor { get; set; } = DefaultNegativeColor;
     public string ItemCheckHotkey { get; set; } = "Ctrl+D";
 
+    // Updates from the GitHub releases page. Every release so far is a pre-release, so they're included by default.
+    public bool CheckForUpdates { get; set; } = true;
+    public bool IncludePrereleaseUpdates { get; set; } = true;
+    public string? SkippedUpdateVersion { get; set; }
+
     /// <summary>Returns the color as "#RRGGBB", or null when it isn't a 6-digit hex color.</summary>
     public static string? NormalizeColor(string? value)
     {

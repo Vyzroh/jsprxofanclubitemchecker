@@ -11,6 +11,8 @@ public sealed class TrayController : IDisposable
     private readonly ToolStripMenuItem _restoreClipboardItem;
     private readonly ToolStripMenuItem _followLatestItem;
     private readonly ToolStripMenuItem _syncCharacterItem;
+    private readonly ToolStripMenuItem _checkUpdatesItem;
+    private Action? _balloonClickAction;
 
     public TrayController(bool quality20Default, bool restoreClipboardDefault, bool followLatestDefault = true)
     {
@@ -52,6 +54,9 @@ public sealed class TrayController : IDisposable
         var settingsItem = new ToolStripMenuItem("Settings...");
         settingsItem.Click += (_, _) => SettingsRequested?.Invoke();
 
+        _checkUpdatesItem = new ToolStripMenuItem("Check for Updates...");
+        _checkUpdatesItem.Click += (_, _) => CheckForUpdatesRequested?.Invoke();
+
         var exitItem = new ToolStripMenuItem("Exit");
         exitItem.Click += (_, _) => ExitRequested?.Invoke();
 
@@ -67,6 +72,7 @@ public sealed class TrayController : IDisposable
         menu.Items.Add(_restoreClipboardItem);
         menu.Items.Add(_followLatestItem);
         menu.Items.Add(settingsItem);
+        menu.Items.Add(_checkUpdatesItem);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(exitItem);
 
@@ -78,6 +84,12 @@ public sealed class TrayController : IDisposable
             ContextMenuStrip = menu
         };
         _notifyIcon.DoubleClick += (_, _) => ImportBuildRequested?.Invoke();
+        _notifyIcon.BalloonTipClicked += (_, _) =>
+        {
+            var action = _balloonClickAction;
+            _balloonClickAction = null;
+            action?.Invoke();
+        };
     }
 
     public event Action? ImportBuildRequested;
@@ -89,6 +101,7 @@ public sealed class TrayController : IDisposable
     public event Action<bool>? RestoreClipboardToggled;
     public event Action? ExitRequested;
     public event Action? SettingsRequested;
+    public event Action? CheckForUpdatesRequested;
 
     private string _hotkeyLabel = "Ctrl+D";
     private string? _buildLabel;
@@ -119,8 +132,15 @@ public sealed class TrayController : IDisposable
         _syncCharacterItem.Visible = visible;
     }
 
-    public void ShowBalloon(string title, string text, bool isError = false)
+    /// <summary>Shows "Install Update vX..." instead of "Check for Updates..." once a newer version is known.</summary>
+    public void SetUpdateAvailable(string? version)
     {
+        _checkUpdatesItem.Text = version is null ? "Check for Updates..." : $"Install Update v{version}...";
+    }
+
+    public void ShowBalloon(string title, string text, bool isError = false, Action? onClick = null)
+    {
+        _balloonClickAction = onClick;
         _notifyIcon.ShowBalloonTip(4000, title, text, isError ? ToolTipIcon.Warning : ToolTipIcon.Info);
     }
 

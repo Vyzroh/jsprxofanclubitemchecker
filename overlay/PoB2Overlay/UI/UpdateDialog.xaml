@@ -1,0 +1,83 @@
+<Window x:Class="PoB2Overlay.UI.UpdateDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="PoB2 Overlay — Update"
+        Width="520"
+        SizeToContent="Height"
+        WindowStartupLocation="CenterScreen"
+        Background="#12141A"
+        Foreground="#E6E3DC"
+        ResizeMode="NoResize">
+    <Window.Resources>
+        <Style TargetType="Button">
+            <Setter Property="Background" Value="#232734" />
+            <Setter Property="Foreground" Value="#E6E3DC" />
+            <Setter Property="BorderBrush" Value="#4A5060" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="10,5" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="BtnBorder"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="3"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="BtnBorder" Property="Background" Value="#2F3547" />
+                                <Setter TargetName="BtnBorder" Property="BorderBrush" Value="#D4AF6A" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="BtnBorder" Property="Background" Value="#1A1E29" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="BtnBorder" Property="Opacity" Value="0.45" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style TargetType="TextBox">
+            <Setter Property="Background" Value="#1A1D26" />
+            <Setter Property="Foreground" Value="#E6E3DC" />
+            <Setter Property="CaretBrush" Value="#E6E3DC" />
+            <Setter Property="BorderBrush" Value="#3A3F4B" />
+            <Setter Property="Padding" Value="4,3" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+        </Style>
+    </Window.Resources>
+
+    <StackPanel Margin="14">
+        <TextBlock x:Name="HeadlineLabel" FontWeight="SemiBold" FontSize="14" Foreground="#D4AF6A" TextWrapping="Wrap" Margin="0,0,0,4" />
+        <TextBlock x:Name="SubLabel" Foreground="#A9AEB8" TextWrapping="Wrap" Margin="0,0,0,10" />
+
+        <Border BorderBrush="#3A3F4B" BorderThickness="1" CornerRadius="3" Background="#171A22" Margin="0,0,0,10">
+            <ScrollViewer MaxHeight="260" VerticalScrollBarVisibility="Auto">
+                <TextBlock x:Name="NotesText" Margin="10" TextWrapping="Wrap" FontSize="12" />
+            </ScrollViewer>
+        </Border>
+
+        <TextBlock Margin="0,0,0,10">
+            <Hyperlink x:Name="ReleaseLink" Foreground="#8FB8FF" Click="ReleaseLink_Click">Open the release page</Hyperlink>
+        </TextBlock>
+
+        <ProgressBar x:Name="DownloadProgress" Height="8" Minimum="0" Maximum="1" Margin="0,0,0,6"
+                     Background="#1A1D26" Foreground="#D4AF6A" BorderBrush="#3A3F4B" Visibility="Collapsed" />
+        <TextBlock x:Name="StatusLabel" TextWrapping="Wrap" FontSize="11" Foreground="#8C9099" Margin="0,0,0,10" />
+
+        <DockPanel>
+            <Button x:Name="SkipBtn" Content="Skip This Version" Padding="10,6" Click="SkipBtn_Click" />
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button x:Name="UpdateBtn" Content="Update and Restart" Padding="16,6" Margin="0,0,8,0" Click="UpdateBtn_Click" />
+                <Button x:Name="LaterBtn" Content="Later" Padding="12,6" Click="LaterBtn_Click" />
+            </StackPanel>
+        </DockPanel>
+    </StackPanel>
+</Window>

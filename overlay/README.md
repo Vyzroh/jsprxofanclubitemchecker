@@ -24,6 +24,8 @@ When hovering over an item in PoE2 and pressing **`Ctrl+D`**, a non-focus-steali
    - **`Esc`**, **`×`**, or clicking back into PoE2 dismisses the overlay without stealing focus.
    - **`⚙` Settings** (in the overlay header, or **Settings...** in the tray menu): pick the colors for upgrades and downgrades, and change the item-check hotkey away from `Ctrl+D`. The hotkey can be one key on its own (`F1`–`F12`, `Insert`, `Home` and similar) or `Ctrl` plus a key. Keys the game or the overlay already uses, such as `Ctrl+C`, `Ctrl+V`, `Ctrl+F`, `Ctrl+Q/W/E/R/T`, plain letters, `Space`, `Enter`, `Esc` and `Tab`, are refused, and likely clashes get a warning. A new hotkey still sends exactly one `Ctrl+C` per press.
 
+5. **Updates:** from version 0.1.5 the overlay checks the [releases page](https://github.com/Vyzroh/jsprxofanclubitemchecker/releases) when it starts. When a newer version is out you get a tray notification; click it (or **Install Update** in the tray menu) to read what's new and press **Update and Restart**. The overlay downloads the release zip, installs it only if its SHA-256 matches the checksum published with the release, swaps its files and restarts. Your settings, builds and login stay in `%LOCALAPPDATA%\PoB2Overlay`, and other files in the overlay folder are left alone. Turn the check, or pre-releases, off in **⚙ Settings → Updates**, and check by hand with **Check for Updates...** in the tray menu. Versions 0.1.4 and older can't update themselves, so download 0.1.5 by hand once.
+
 ### Troubleshooting & Third-Party Tool Rules
 - **UAC / Admin Privilege Mismatch:** Do not run PoE2 "As Administrator" unless `PoB2Overlay.exe` runs at the same level; Windows UIPI blocks non-elevated `Ctrl+D` hooks and clipboard capture over elevated games.
 - **Clipboard:** Each `Ctrl+D` reads the clipboard once. The optional tray setting **Restore Prior Clipboard** (off by default) adds a read of your own clipboard before the copy so it can put your text back.
@@ -41,8 +43,16 @@ python overlay/scripts/test_overlay_bridge.py
 dotnet test overlay/PoB2Overlay.sln -c Release --nologo
 
 # 3. Package self-contained win-x64 release zip + run out-of-repo smoke test
-powershell -ExecutionPolicy Bypass -File overlay/scripts/package-release.ps1
+powershell -ExecutionPolicy Bypass -File overlay/scripts/package-release.ps1 -Version 0.1.5
 ```
+
+### Publishing a Release
+
+The in-app updater compares the running version with the release tags, so keep them in step:
+
+1. Set `<Version>` in `overlay/PoB2Overlay/PoB2Overlay.csproj` (or pass `-Version`) to the new version, e.g. `0.1.5`.
+2. Run the package script. Besides `PoB2Overlay-win-x64.zip` it writes `PoB2Overlay-win-x64.zip.sha256`.
+3. Create the GitHub release with the tag `v0.1.5` and upload **both** files. Mark it as a pre-release for test builds; users who turned pre-releases off in Settings won't be offered it. The updater skips any release that has no checksum it can check against.
 
 ### Path of Exile API Client Id
 

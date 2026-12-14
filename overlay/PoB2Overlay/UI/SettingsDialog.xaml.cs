@@ -27,12 +27,17 @@ public partial class SettingsDialog : Window
         NegativeHexBox.Text = OverlaySettings.NormalizeColor(current.NegativeColor) ?? OverlaySettings.DefaultNegativeColor;
         _hotkey = HotkeyBinding.FromSettingOrDefault(current.ItemCheckHotkey);
         ShowHotkey();
+        CheckForUpdatesBox.IsChecked = current.CheckForUpdates;
+        IncludePrereleasesBox.IsChecked = current.IncludePrereleaseUpdates;
+        VersionLabel.Text = $"You have version {Updates.AppVersion.Current}. Every release so far is a pre-release, so turning pre-releases off means no updates until a full release is out. Check now with Check for Updates... in the tray menu.";
         Deactivated += (_, _) => StopCapture();
     }
 
     public string PositiveColor { get; private set; } = OverlaySettings.DefaultPositiveColor;
     public string NegativeColor { get; private set; } = OverlaySettings.DefaultNegativeColor;
     public HotkeyBinding Hotkey => _hotkey;
+    public bool CheckForUpdates => CheckForUpdatesBox.IsChecked == true;
+    public bool IncludePrereleaseUpdates => IncludePrereleasesBox.IsChecked == true;
 
     private void ColorHexBox_TextChanged(object sender, System.Windows.Controls.TextChangedEventArgs e)
     {

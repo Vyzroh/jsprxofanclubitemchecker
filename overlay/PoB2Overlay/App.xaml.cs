@@ -9,6 +9,7 @@ using PoB2Overlay.Models;
 using PoB2Overlay.Native;
 using PoB2Overlay.PoeApi;
 using PoB2Overlay.UI;
+using PoB2Overlay.Updates;
 
 namespace PoB2Overlay;
 
@@ -32,10 +33,22 @@ public partial class App : System.Windows.Application
     private PoeApiClient? _poeApi;
     private DispatcherTimer? _characterSyncTimer;
     private static readonly TimeSpan CharacterSyncInterval = TimeSpan.FromMinutes(15);
+    private HttpClient? _updateHttp;
+    private UpdateService? _updateService;
+    private UpdateInfo? _pendingUpdate;
+    private bool _updateDialogOpen;
 
     protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+
+        if (e.Args.Contains(UpdateInstaller.ApplyArg))
+        {
+            int applyCode = UpdateInstaller.RunApply(e.Args, msg => System.Windows.MessageBox.Show(
+                msg, "PoB2 Overlay Update", MessageBoxButton.OK, MessageBoxImage.Error));
+            Shutdown(applyCode);
+            return;
+        }
 
         int selfTestIdx = Array.IndexOf(e.Args, "--headless-self-test");
         if (selfTestIdx >= 0)
@@ -117,6 +130,7 @@ public partial class App : System.Windows.Application
 
             _hotkeyService.Start();
             StartCharacterSync();
+            StartUpdates(settings, justUpdated: e.Args.Contains(UpdateInstaller.UpdatedArg));
         }
         catch (Exception ex)
         {
@@ -202,6 +216,7 @@ public partial class App : System.Windows.Application
             _settingsStore.Save(s);
         };
         _trayController.SettingsRequested += () => Dispatcher.InvokeAsync(OpenSettingsDialog);
+        _trayController.CheckForUpdatesRequested += () => Dispatcher.InvokeAsync(() => CheckForUpdatesAsync(userInitiated: true));
         _trayController.ExitRequested += () => Shutdown(0);
     }
 
@@ -398,6 +413,8 @@ public partial class App : System.Windows.Application
             settings.PositiveColor = dlg.PositiveColor;
             settings.NegativeColor = dlg.NegativeColor;
             settings.ItemCheckHotkey = dlg.Hotkey.Label;
+            settings.CheckForUpdates = dlg.CheckForUpdates;
+            settings.IncludePrereleaseUpdates = dlg.IncludePrereleaseUpdates;
             _settingsStore.Save(settings);
             _hotkeyService.Binding = dlg.Hotkey;
             ApplyOverlaySettings(settings);
@@ -428,6 +445,143 @@ public partial class App : System.Windows.Application
         string hotkeyLabel = HotkeyBinding.FromSettingOrDefault(settings.ItemCheckHotkey).Label;
         _overlayWindow?.ApplySettings(settings.PositiveColor, settings.NegativeColor, hotkeyLabel);
         _trayController?.UpdateHotkeyLabel(hotkeyLabel);
+    }
+
+    private void StartUpdates(OverlaySettings settings, bool justUpdated)
+    {
+        if (_settingsStore is null || _trayController is null)
+        {
+            return;
+        }
+
+        // The download itself can take minutes; update checks use their own shorter timeout.
+        _updateHttp = new HttpClient { Timeout = TimeSpan.FromMinutes(10) };
+        _updateService = new UpdateService(_updateHttp, Path.Combine(_settingsStore.StorageDir, "updates"));
+        var service = _updateService;
+
+        if (justUpdated)
+        {
+            _trayController.ShowBalloon("PoB2 Overlay updated", $"You're now on version {service.CurrentVersion}.");
+        }
+
+        _ = Task.Run(async () =>
+        {
+            service.CleanUpOldDownloads();
+            if (settings.CheckForUpdates)
+            {
+                // Let startup and the first item checks go first.
+                await Task.Delay(TimeSpan.FromSeconds(10));
+                await Dispatcher.InvokeAsync(() => CheckForUpdatesAsync(userInitiated: false)).Task.Unwrap();
+            }
+        });
+    }
+
+    private async Task CheckForUpdatesAsync(bool userInitiated)
+    {
+        if (_updateService is null || _settingsStore is null || _trayController is null)
+        {
+            return;
+        }
+        if (userInitiated && _pendingUpdate is not null)
+        {
+            OpenUpdateDialog(_pendingUpdate);
+            return;
+        }
+
+        var settings = _settingsStore.Load();
+        UpdateInfo? update;
+        try
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+            update = await _updateService.CheckAsync(settings.IncludePrereleaseUpdates, cts.Token);
+        }
+        catch (Exception ex)
+        {
+            if (userInitiated)
+            {
+                string why = ex is UpdateException ? ex.Message : "GitHub could not be reached.";
+                _trayController.ShowBalloon("Update check failed", why, isError: true);
+            }
+            return;
+        }
+
+        if (update is null)
+        {
+            if (userInitiated)
+            {
+                _trayController.ShowBalloon("No update", $"Version {_updateService.CurrentVersion} is the newest"
+                    + (settings.IncludePrereleaseUpdates ? "." : " full release. Pre-releases are turned off in Settings."));
+            }
+            return;
+        }
+        if (!userInitiated && string.Equals(settings.SkippedUpdateVersion, update.Version.ToString(), StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        _pendingUpdate = update;
+        _trayController.SetUpdateAvailable(update.Version.ToString());
+        if (userInitiated)
+        {
+            OpenUpdateDialog(update);
+        }
+        else
+        {
+            // A balloon instead of a window, so a check never takes focus from the game.
+            _trayController.ShowBalloon(
+                $"Update available: version {update.Version}",
+                "Click here, or use Install Update in the tray menu, to see what's new.",
+                onClick: () => Dispatcher.InvokeAsync(() => OpenUpdateDialog(update)));
+        }
+    }
+
+    private void OpenUpdateDialog(UpdateInfo update)
+    {
+        if (_updateService is null || _settingsStore is null || _trayController is null || _overlayWindow is null || _updateDialogOpen)
+        {
+            return;
+        }
+
+        _updateDialogOpen = true;
+        _overlayWindow.SuppressAutoHide = true;
+        try
+        {
+            var dlg = new UpdateDialog(_updateService, update, AppContext.BaseDirectory);
+            KeepAboveGame(dlg);
+            dlg.ShowDialog();
+            switch (dlg.Outcome)
+            {
+                case UpdateDialogOutcome.Skip:
+                    var s = _settingsStore.Load();
+                    s.SkippedUpdateVersion = update.Version.ToString();
+                    _settingsStore.Save(s);
+                    _pendingUpdate = null;
+                    _trayController.SetUpdateAvailable(null);
+                    break;
+
+                case UpdateDialogOutcome.ReadyToInstall when dlg.StagedDir is not null:
+                    try
+                    {
+                        UpdateInstaller.LaunchApply(dlg.StagedDir, AppContext.BaseDirectory);
+                    }
+                    catch (Exception ex)
+                    {
+                        System.Windows.MessageBox.Show(
+                            $"The update could not be started:\n{ex.Message}",
+                            "PoB2 Overlay Update",
+                            MessageBoxButton.OK,
+                            MessageBoxImage.Error);
+                        return;
+                    }
+                    Shutdown(0);
+                    break;
+            }
+        }
+        finally
+        {
+            _updateDialogOpen = false;
+            _overlayWindow.SuppressAutoHide = false;
+        }
     }
 
     private void StartCharacterSync()
@@ -545,6 +699,7 @@ public partial class App : System.Windows.Application
         _hotkeyService?.Dispose();
         _trayController?.Dispose();
         _poeHttp?.Dispose();
+        _updateHttp?.Dispose();
         _buildLibrary?.Dispose();
         _luaWorker?.DisposeAsync().AsTask().GetAwaiter().GetResult();
         _itemCheckGate.Dispose();

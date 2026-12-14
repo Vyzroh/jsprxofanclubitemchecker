@@ -115,6 +115,17 @@
             </StackPanel>
         </Border>
 
+        <Border BorderBrush="#3A3F4B" BorderThickness="1" CornerRadius="3" Padding="10" Margin="0,0,0,12" Background="#171A22">
+            <StackPanel>
+                <TextBlock Text="Updates" FontWeight="SemiBold" Foreground="#D4AF6A" Margin="0,0,0,8" />
+                <CheckBox x:Name="CheckForUpdatesBox" Foreground="#E6E3DC" Margin="0,0,0,6"
+                          Content="Check for a new version when the overlay starts" />
+                <CheckBox x:Name="IncludePrereleasesBox" Foreground="#E6E3DC" Margin="0,0,0,6"
+                          Content="Include pre-releases (test builds)" />
+                <TextBlock x:Name="VersionLabel" Margin="0,2,0,0" Foreground="#8A8679" TextWrapping="Wrap" FontSize="11" />
+            </StackPanel>
+        </Border>
+
         <DockPanel>
             <TextBlock x:Name="StatusLabel" Foreground="#FF9922" VerticalAlignment="Center" TextWrapping="Wrap" MaxWidth="300" />
             <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" HorizontalAlignment="Right">
