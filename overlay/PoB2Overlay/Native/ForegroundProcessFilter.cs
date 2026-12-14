@@ -72,9 +72,10 @@ public sealed class ForegroundProcessFilter
             }
         }
 
-        string? procName = TryGetProcessBasename(hwnd);
-        string? className = TryGetWindowClass(hwnd);
-        bool match = IsPoe2Window(hwnd, procName, className);
+        // Match on window class first so the game process is never opened on the normal path;
+        // the executable name is only a fallback for windows with a different class.
+        bool match = IsPoe2Window(hwnd, null, TryGetWindowClass(hwnd))
+            || IsPoe2Window(hwnd, TryGetProcessBasename(hwnd), null);
 
         lock (_cacheGate)
         {

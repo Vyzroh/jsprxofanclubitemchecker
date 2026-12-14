@@ -46,6 +46,10 @@ public sealed class SettingsAndBuildLibraryTests
     }
 
     [Fact]
+    public void RestoreClipboard_DefaultsToOff()
+        => Assert.False(new OverlaySettings().RestoreClipboard);
+
+    [Fact]
     public void PersistsAndRestoresLoadoutIndexPerBuildKey()
     {
         string tempDir = Path.Combine(Path.GetTempPath(), "pob2_set_" + Guid.NewGuid().ToString("N"));

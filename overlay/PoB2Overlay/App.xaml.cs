@@ -185,7 +185,7 @@ public partial class App : System.Windows.Application
         try
         {
             IntPtr fg = Win32Interop.GetForegroundWindow();
-            bool uipiWarn = _foregroundFilter.IsTargetElevatedWhileCurrentProcessIsNot(fg);
+            bool uipiWarn = false;
 
             _overlayWindow.CaptureAnchorAtCursor();
             var settings = _settingsStore.Load();
@@ -193,6 +193,8 @@ public partial class App : System.Windows.Application
             var capture = await _clipboardService.CaptureHoveredItemAsync(settings.RestoreClipboard);
             if (capture.Status == ClipboardCaptureStatus.NoItemHovered)
             {
+                // Only probe the game's elevation when capture failed, to explain a UIPI block.
+                uipiWarn = _foregroundFilter.IsTargetElevatedWhileCurrentProcessIsNot(fg);
                 _overlayWindow.ShowToast("info", "No item hovered", "Move cursor over an item in PoE2 and press Ctrl+D.", 1200, uipiWarn);
                 return;
             }

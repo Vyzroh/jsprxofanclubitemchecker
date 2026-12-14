@@ -1,6 +1,6 @@
 # PoB2 Standalone `Ctrl+D` Item-Checker Overlay
 
-A standalone, ToS-compliant Windows in-game item checker for *Path of Exile 2* powered by an embedded headless *Path of Building (PoE2)* LuaJIT engine — **no running PoB2 GUI window required**.
+A standalone Windows in-game item checker for *Path of Exile 2* powered by an embedded headless *Path of Building (PoE2)* LuaJIT engine — **no running PoB2 GUI window required**.
 
 When hovering over an item in PoE2 and pressing **`Ctrl+D`**, a non-focus-stealing overlay displays:
 1. **Overall Character Stats (`Before → After (Δ)`):** DPS, Attributes, EHP, Max Hits, Life, Mana, **Spirit**, Defences, Resistances (with overcap), Movement Speed, and **Presence Radius**.
@@ -19,9 +19,10 @@ When hovering over an item in PoE2 and pressing **`Ctrl+D`**, a non-focus-steali
    - **Header controls:** switch PoB2 **Loadouts** (e.g., Leveling vs. Endgame), **Main Skill**, **Weapon Set I / II / III**, **Actual Q / 20% Q**, and **All / Changed** stats.
    - **`Esc`**, **`×`**, or clicking back into PoE2 dismisses the overlay without stealing focus.
 
-### Troubleshooting & GGG ToS Compliance
+### Troubleshooting & Third-Party Tool Rules
 - **UAC / Admin Privilege Mismatch:** Do not run PoE2 "As Administrator" unless `PoB2Overlay.exe` runs at the same level; Windows UIPI blocks non-elevated `Ctrl+D` hooks and clipboard capture over elevated games.
-- **Compliance:** Strictly external `WS_EX_TOPMOST | WS_EX_NOACTIVATE` window + `Ctrl+D` → `Ctrl+C` clipboard text read + 100% local PoB2 evaluation (`0` server actions, zero memory reading, zero DLL/DirectX/Vulkan hooking, zero gameplay/mouse automation).
+- **Clipboard:** Each `Ctrl+D` reads the clipboard once. The optional tray setting **Restore Prior Clipboard** (off by default) adds a read of your own clipboard before the copy so it can put your text back.
+- **Third-party tool rules:** Designed to follow GGG's published rules for third-party tools; only Grinding Gear Games decides what is allowed. Strictly external `WS_EX_TOPMOST | WS_EX_NOACTIVATE` window + `Ctrl+D` → `Ctrl+C` clipboard text read + 100% local PoB2 evaluation (`0` server actions, zero memory reading, zero DLL/DirectX/Vulkan hooking, zero gameplay/mouse automation).
 
 ---
 
@@ -45,3 +46,7 @@ All custom files are isolated to `src/OverlayBridge.lua`, `overlay/`, and `docs/
 git fetch upstream-poe2
 git merge upstream-poe2/dev
 ```
+
+---
+
+This is an unofficial fan tool. It is not affiliated with or endorsed by Grinding Gear Games.

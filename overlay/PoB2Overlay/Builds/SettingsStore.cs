@@ -13,7 +13,7 @@ public sealed class OverlaySettings
     public string? ActiveBuildPath { get; set; }
     public string? ActiveBuildDisplayName { get; set; }
     public string QualityMode { get; set; } = "actual";
-    public bool RestoreClipboard { get; set; } = true;
+    public bool RestoreClipboard { get; set; }
     public bool ShowChangedStatsOnly { get; set; }
     public List<string> AllowlistedProcesses { get; set; } = new()
     {
