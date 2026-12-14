@@ -9,8 +9,10 @@ public sealed class TrayController : IDisposable
     private readonly ToolStripMenuItem _buildStatusItem;
     private readonly ToolStripMenuItem _quality20Item;
     private readonly ToolStripMenuItem _restoreClipboardItem;
+    private readonly ToolStripMenuItem _followLatestItem;
+    private readonly ToolStripMenuItem _syncCharacterItem;
 
-    public TrayController(bool quality20Default, bool restoreClipboardDefault)
+    public TrayController(bool quality20Default, bool restoreClipboardDefault, bool followLatestDefault = true)
     {
         _buildStatusItem = new ToolStripMenuItem("Build: None loaded") { Enabled = false };
         var selectImportItem = new ToolStripMenuItem("Select / Import Build...");
@@ -18,6 +20,17 @@ public sealed class TrayController : IDisposable
 
         var reloadItem = new ToolStripMenuItem("Reload Active Build");
         reloadItem.Click += (_, _) => ReloadBuildRequested?.Invoke();
+
+        _syncCharacterItem = new ToolStripMenuItem("Sync Character from Path of Exile") { Visible = false };
+        _syncCharacterItem.Click += (_, _) => SyncCharacterRequested?.Invoke();
+
+        _followLatestItem = new ToolStripMenuItem("Follow Latest Saved PoB2 Build")
+        {
+            Checked = followLatestDefault,
+            CheckOnClick = true,
+            ToolTipText = "Switch the overlay to whichever build you last saved in Path of Building (PoE2)."
+        };
+        _followLatestItem.CheckedChanged += (_, _) => FollowLatestToggled?.Invoke(_followLatestItem.Checked);
 
         var showLastItem = new ToolStripMenuItem("Show Last Item Check");
         showLastItem.Click += (_, _) => ShowLastEvaluationRequested?.Invoke();
@@ -44,10 +57,12 @@ public sealed class TrayController : IDisposable
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(selectImportItem);
         menu.Items.Add(reloadItem);
+        menu.Items.Add(_syncCharacterItem);
         menu.Items.Add(showLastItem);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(_quality20Item);
         menu.Items.Add(_restoreClipboardItem);
+        menu.Items.Add(_followLatestItem);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(exitItem);
 
@@ -64,6 +79,8 @@ public sealed class TrayController : IDisposable
     public event Action? ImportBuildRequested;
     public event Action? ReloadBuildRequested;
     public event Action? ShowLastEvaluationRequested;
+    public event Action? SyncCharacterRequested;
+    public event Action<bool>? FollowLatestToggled;
     public event Action<bool>? QualityModeToggled;
     public event Action<bool>? RestoreClipboardToggled;
     public event Action? ExitRequested;
@@ -73,6 +90,16 @@ public sealed class TrayController : IDisposable
         _buildStatusItem.Text = $"Build: {label}";
         string shortTip = $"PoB2 Overlay — {label}";
         _notifyIcon.Text = shortTip.Length > 63 ? shortTip[..63] : shortTip;
+    }
+
+    public void SetCharacterSyncVisible(bool visible)
+    {
+        _syncCharacterItem.Visible = visible;
+    }
+
+    public void ShowBalloon(string title, string text, bool isError = false)
+    {
+        _notifyIcon.ShowBalloonTip(4000, title, text, isError ? ToolTipIcon.Warning : ToolTipIcon.Info);
     }
 
     public void UpdateQualityChecked(bool is20)

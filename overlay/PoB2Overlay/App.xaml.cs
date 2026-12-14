@@ -1,10 +1,13 @@
 using System.IO;
+using System.Net.Http;
 using System.Windows;
+using System.Windows.Threading;
 using Microsoft.Web.WebView2.Core;
 using PoB2Overlay.Builds;
 using PoB2Overlay.Engine;
 using PoB2Overlay.Models;
 using PoB2Overlay.Native;
+using PoB2Overlay.PoeApi;
 using PoB2Overlay.UI;
 
 namespace PoB2Overlay;
@@ -22,6 +25,11 @@ public partial class App : System.Windows.Application
     private ClipboardCaptureService? _clipboardService;
     private EvaluateItemResponse? _lastEvaluation;
     private readonly SemaphoreSlim _itemCheckGate = new(1, 1);
+    private HttpClient? _poeHttp;
+    private PoeOAuthService? _poeAuth;
+    private PoeApiClient? _poeApi;
+    private DispatcherTimer? _characterSyncTimer;
+    private static readonly TimeSpan CharacterSyncInterval = TimeSpan.FromMinutes(15);
 
     protected override async void OnStartup(StartupEventArgs e)
     {
@@ -68,6 +76,15 @@ public partial class App : System.Windows.Application
             _luaWorker = new LuaEngineWorker(paths);
             _buildLibrary = new BuildLibraryService(_luaWorker, _settingsStore, new BuildImporter());
 
+            var poeConfig = PoeApiConfig.Resolve(settings);
+            if (poeConfig.IsConfigured)
+            {
+                _poeHttp = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
+                _poeAuth = new PoeOAuthService(poeConfig, new PoeTokenStore(_settingsStore.StorageDir), _poeHttp);
+                _poeApi = new PoeApiClient(_poeAuth, _poeHttp);
+                _buildLibrary.PoeApi = _poeApi;
+            }
+
             _foregroundFilter = new ForegroundProcessFilter(settings.AllowlistedProcesses);
             _hotkeyService = new HotkeyHookService(_foregroundFilter);
             _clipboardService = new ClipboardCaptureService(new Win32ClipboardBackend());
@@ -77,7 +94,8 @@ public partial class App : System.Windows.Application
 
             _trayController = new TrayController(
                 string.Equals(settings.QualityMode, "normalise20", StringComparison.OrdinalIgnoreCase),
-                settings.RestoreClipboard);
+                settings.RestoreClipboard,
+                settings.FollowLatestLocalBuild);
 
             WireEvents();
 
@@ -92,6 +110,7 @@ public partial class App : System.Windows.Application
             await _overlayWindow.PreWarmAsync(webViewCache);
 
             _hotkeyService.Start();
+            StartCharacterSync();
         }
         catch (Exception ex)
         {
@@ -165,6 +184,13 @@ public partial class App : System.Windows.Application
         {
             var s = _settingsStore.Load();
             s.RestoreClipboard = restore;
+            _settingsStore.Save(s);
+        };
+        _trayController.SyncCharacterRequested += () => Dispatcher.InvokeAsync(() => SyncCharacterAsync(TimeSpan.Zero, userInitiated: true));
+        _trayController.FollowLatestToggled += follow =>
+        {
+            var s = _settingsStore.Load();
+            s.FollowLatestLocalBuild = follow;
             _settingsStore.Save(s);
         };
         _trayController.ExitRequested += () => Shutdown(0);
@@ -263,16 +289,67 @@ public partial class App : System.Windows.Application
         _overlayWindow.SuppressAutoHide = true;
         try
         {
-            var dlg = new ImportDialog(_buildLibrary);
+            var dlg = new ImportDialog(_buildLibrary, _poeAuth, _poeApi);
             if (dlg.ShowDialog() == true && dlg.LoadedBuild?.BuildMeta is not null)
             {
                 _trayController.UpdateBuildLabel(dlg.LoadedBuild.BuildMeta.BuildName);
                 _overlayWindow.NotifyBuildUpdated(dlg.LoadedBuild.BuildMeta);
             }
+            _trayController.SetCharacterSyncVisible(_poeApi is not null && _buildLibrary.IsPoeCharacterActive);
         }
         finally
         {
             _overlayWindow.SuppressAutoHide = false;
+        }
+    }
+
+    private void StartCharacterSync()
+    {
+        if (_poeApi is null || _buildLibrary is null || _trayController is null)
+        {
+            return;
+        }
+
+        _trayController.SetCharacterSyncVisible(_buildLibrary.IsPoeCharacterActive);
+        _characterSyncTimer = new DispatcherTimer { Interval = CharacterSyncInterval };
+        _characterSyncTimer.Tick += async (_, _) => await SyncCharacterAsync(CharacterSyncInterval - TimeSpan.FromMinutes(1), userInitiated: false);
+        _characterSyncTimer.Start();
+
+        // Refresh the imported character once at startup (the cached copy is already loaded).
+        _ = Dispatcher.InvokeAsync(() => SyncCharacterAsync(TimeSpan.FromMinutes(2), userInitiated: false));
+    }
+
+    private async Task SyncCharacterAsync(TimeSpan minAge, bool userInitiated)
+    {
+        if (_buildLibrary is null || _trayController is null || _poeAuth is null)
+        {
+            return;
+        }
+
+        if (!_poeAuth.IsSignedIn)
+        {
+            if (userInitiated)
+            {
+                OpenImportDialog();
+            }
+            return;
+        }
+
+        try
+        {
+            // BuildReloaded updates the tray label and overlay header.
+            var result = await _buildLibrary.SyncActivePoeCharacterAsync(minAge);
+            if (userInitiated && result?.BuildMeta is not null)
+            {
+                _trayController.ShowBalloon("Character synced", $"{result.BuildMeta.BuildName} is up to date.");
+            }
+        }
+        catch (Exception ex)
+        {
+            if (userInitiated || ex is PoeNotSignedInException)
+            {
+                _trayController.ShowBalloon("Character sync failed", ex.Message, isError: true);
+            }
         }
     }
 
@@ -337,8 +414,10 @@ public partial class App : System.Windows.Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        _characterSyncTimer?.Stop();
         _hotkeyService?.Dispose();
         _trayController?.Dispose();
+        _poeHttp?.Dispose();
         _buildLibrary?.Dispose();
         _luaWorker?.DisposeAsync().AsTask().GetAwaiter().GetResult();
         _itemCheckGate.Dispose();

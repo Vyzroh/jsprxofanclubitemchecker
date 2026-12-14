@@ -1014,6 +1014,48 @@ local function handleRequest(req)
 			buildMeta = getBuildMeta(),
 			baseStats = buildSidebarStats(baseOutput, nil),
 		}
+	elseif action == "import_character_json" then
+		-- Builds a PoB2 build from a character returned by the official PoE API
+		-- (GET /character/poe2/<name>), using PoB2's own character importer.
+		local decoded, _, decodeErr = dkjson.decode(req.characterJson or "")
+		if type(decoded) ~= "table" then
+			return { ok = false, error = "Character data is not valid JSON: " .. tostring(decodeErr) }
+		end
+		local charData = decoded.character or decoded
+		if type(charData) ~= "table" or not charData.name then
+			return { ok = false, error = "Character data is missing or the character no longer exists." }
+		end
+		charData.equipment = charData.equipment or {}
+		charData.jewels = charData.jewels or {}
+		charData.passives = charData.passives or {}
+		charData.passives.hashes = charData.passives.hashes or {}
+		charData.passives.specialisations = charData.passives.specialisations or {}
+		charData.passives.skill_overrides = charData.passives.skill_overrides or {}
+
+		state.buildName = req.buildName or charData.name
+		state.lastItemRaw = nil
+		if GlobalCache and GlobalCache.cachedData and wipeGlobalCache then
+			wipeGlobalCache()
+		end
+		__mainObject__.main:SetMode("BUILD", false, state.buildName)
+		runCallback("OnFrame")
+		build.importTab:ImportItemsAndSkills(charData)
+		build.importTab:ImportPassiveTreeAndJewels(charData)
+		build.buildFlag = true
+		runCallback("OnFrame")
+		state.hasCustomBuild = true
+
+		local xmlText = build:SaveDB(state.buildName)
+		if not xmlText then
+			return { ok = false, error = "PoB2 could not serialise the imported character." }
+		end
+		local baseOutput = build.calcsTab and build.calcsTab.mainOutput or {}
+		return {
+			ok = true,
+			xml = xmlText,
+			buildMeta = getBuildMeta(),
+			baseStats = buildSidebarStats(baseOutput, nil),
+		}
 	elseif action == "evaluate_item" then
 		if req.qualityMode == "actual" or req.qualityMode == "normalise20" then
 			state.qualityMode = req.qualityMode

@@ -17,34 +17,6 @@ public sealed class SettingsAndBuildLibraryTests
         <PathOfBuilding2><Build level="88" className="Monk"/></PathOfBuilding2>
         """;
 
-    private sealed class FakeLuaWorker : ILuaEngineWorker
-    {
-        public int LoadCount { get; private set; }
-        public string? LastXml { get; private set; }
-        public int? LastSavedLoadoutIndex { get; private set; }
-
-        public Task<PingResponse> PingAsync(CancellationToken ct = default)
-            => Task.FromResult(new PingResponse(true, "0.1", "0_1", true));
-
-        public Task<LoadBuildResponse> LoadBuildXmlAsync(string xml, string buildName, int? savedLoadoutIndex = null, CancellationToken ct = default)
-        {
-            LoadCount++;
-            LastXml = xml;
-            LastSavedLoadoutIndex = savedLoadoutIndex;
-            var meta = new BuildMetaDto(buildName, true, 88, "Monk", "Invoker", 1, 2, false, 1,
-                Array.Empty<SkillOptionDto>(), Array.Empty<LoadoutDto>(), savedLoadoutIndex ?? 1, "actual");
-            return Task.FromResult(new LoadBuildResponse(true, meta, Array.Empty<SidebarStatDto>()));
-        }
-
-        public Task<EvaluateItemResponse> EvaluateItemAsync(string rawItemText, string qualityMode = "actual", CancellationToken ct = default)
-            => throw new NotSupportedException();
-
-        public Task<SetContextResponse> SetContextAsync(SetContextRequest request, CancellationToken ct = default)
-            => throw new NotSupportedException();
-
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
-    }
-
     [Fact]
     public void RestoreClipboard_DefaultsToOff()
         => Assert.False(new OverlaySettings().RestoreClipboard);

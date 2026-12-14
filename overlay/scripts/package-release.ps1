@@ -1,6 +1,10 @@
 [CmdletBinding()]
 param(
-    [string]$Configuration = "Release"
+    [string]$Configuration = "Release",
+    # OAuth client id GGG registered for this app (public client). Leave empty to ship without account import.
+    [string]$PoeApiClientId = "",
+    [string]$PoeApiRedirectUri = "",
+    [string]$PoeApiContact = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -18,7 +22,11 @@ if (Test-Path $zipPath) { Remove-Item -Force $zipPath }
 New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
 
 Write-Host "[1/5] Publishing self-contained win-x64 app..."
-dotnet publish $csproj -c $Configuration -r win-x64 --self-contained true -o $stageDir --nologo
+$publishArgs = @($csproj, "-c", $Configuration, "-r", "win-x64", "--self-contained", "true", "-o", $stageDir, "--nologo")
+if ($PoeApiClientId) { $publishArgs += "-p:PoeApiClientId=$PoeApiClientId" }
+if ($PoeApiRedirectUri) { $publishArgs += "-p:PoeApiRedirectUri=$PoeApiRedirectUri" }
+if ($PoeApiContact) { $publishArgs += "-p:PoeApiContact=$PoeApiContact" }
+dotnet publish @publishArgs
 if ($LASTEXITCODE -ne 0) {
     throw "dotnet publish failed with exit code $LASTEXITCODE"
 }
