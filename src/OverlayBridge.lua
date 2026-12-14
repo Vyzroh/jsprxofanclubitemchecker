@@ -168,13 +168,20 @@ local function isValidQualityMode(mode)
 end
 
 -- Returns a copy of an equipped item raised to 20% quality, or nil when that changes nothing.
+-- Item:NormaliseQuality() is not used here because it skips any item with a Unique ID,
+-- which is every item in a build imported from the game.
 local function normalisedEquippedCopy(selItem)
-	if not selItem or not selItem.base or selItem.corrupted then
+	if not selItem or not selItem.base or not selItem.base.quality or selItem.corrupted or selItem.mirrored
+		or selItem.base.type == "Charm" then
+		return nil
+	end
+	local target = math.min(selItem.base.quality, (main and main.defaultItemQuality) or 20)
+	if (selItem.quality or 0) >= target then
 		return nil
 	end
 	local ok, copy = pcall(function()
 		local c = new("Item"):Item(selItem:BuildRaw())
-		c:NormaliseQuality()
+		c.quality = target
 		c:BuildModList()
 		return c
 	end)
