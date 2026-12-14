@@ -1,0 +1,88 @@
+using System.Drawing;
+using System.Windows.Forms;
+
+namespace PoB2Overlay.UI;
+
+public sealed class TrayController : IDisposable
+{
+    private readonly NotifyIcon _notifyIcon;
+    private readonly ToolStripMenuItem _buildStatusItem;
+    private readonly ToolStripMenuItem _quality20Item;
+    private readonly ToolStripMenuItem _restoreClipboardItem;
+
+    public TrayController(bool quality20Default, bool restoreClipboardDefault)
+    {
+        _buildStatusItem = new ToolStripMenuItem("Build: None loaded") { Enabled = false };
+        var selectImportItem = new ToolStripMenuItem("Select / Import Build...");
+        selectImportItem.Click += (_, _) => ImportBuildRequested?.Invoke();
+
+        var reloadItem = new ToolStripMenuItem("Reload Active Build");
+        reloadItem.Click += (_, _) => ReloadBuildRequested?.Invoke();
+
+        var showLastItem = new ToolStripMenuItem("Show Last Item Check");
+        showLastItem.Click += (_, _) => ShowLastEvaluationRequested?.Invoke();
+
+        _quality20Item = new ToolStripMenuItem("Compare at 20% Quality")
+        {
+            Checked = quality20Default,
+            CheckOnClick = true
+        };
+        _quality20Item.CheckedChanged += (_, _) => QualityModeToggled?.Invoke(_quality20Item.Checked);
+
+        _restoreClipboardItem = new ToolStripMenuItem("Restore Prior Clipboard")
+        {
+            Checked = restoreClipboardDefault,
+            CheckOnClick = true
+        };
+        _restoreClipboardItem.CheckedChanged += (_, _) => RestoreClipboardToggled?.Invoke(_restoreClipboardItem.Checked);
+
+        var exitItem = new ToolStripMenuItem("Exit");
+        exitItem.Click += (_, _) => ExitRequested?.Invoke();
+
+        var menu = new ContextMenuStrip();
+        menu.Items.Add(_buildStatusItem);
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add(selectImportItem);
+        menu.Items.Add(reloadItem);
+        menu.Items.Add(showLastItem);
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add(_quality20Item);
+        menu.Items.Add(_restoreClipboardItem);
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add(exitItem);
+
+        _notifyIcon = new NotifyIcon
+        {
+            Icon = SystemIcons.Shield,
+            Text = "PoB2 Standalone Overlay (Ctrl+D in PoE2)",
+            Visible = true,
+            ContextMenuStrip = menu
+        };
+        _notifyIcon.DoubleClick += (_, _) => ImportBuildRequested?.Invoke();
+    }
+
+    public event Action? ImportBuildRequested;
+    public event Action? ReloadBuildRequested;
+    public event Action? ShowLastEvaluationRequested;
+    public event Action<bool>? QualityModeToggled;
+    public event Action<bool>? RestoreClipboardToggled;
+    public event Action? ExitRequested;
+
+    public void UpdateBuildLabel(string label)
+    {
+        _buildStatusItem.Text = $"Build: {label}";
+        string shortTip = $"PoB2 Overlay — {label}";
+        _notifyIcon.Text = shortTip.Length > 63 ? shortTip[..63] : shortTip;
+    }
+
+    public void UpdateQualityChecked(bool is20)
+    {
+        _quality20Item.Checked = is20;
+    }
+
+    public void Dispose()
+    {
+        _notifyIcon.Visible = false;
+        _notifyIcon.Dispose();
+    }
+}

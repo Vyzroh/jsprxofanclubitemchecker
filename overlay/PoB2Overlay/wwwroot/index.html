@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PoB2 Standalone Overlay</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="overlay-shell" class="overlay-shell hidden">
+    <header id="control-bar" class="control-bar">
+      <button id="build-badge" class="pill build-badge" type="button" title="Switch or import PoB2 build">
+        <span id="build-title">No Build Loaded</span>
+      </button>
+
+      <div id="loadout-select" class="custom-dropdown hidden" data-role="loadout">
+        <button id="loadout-btn" class="pill dropdown-btn" type="button">
+          <span class="dropdown-label" id="loadout-label">Loadout</span>
+          <span class="caret">▾</span>
+        </button>
+        <div id="loadout-menu" class="dropdown-menu hidden"></div>
+      </div>
+
+      <div id="skill-select" class="custom-dropdown hidden" data-role="skill">
+        <button id="skill-btn" class="pill dropdown-btn" type="button">
+          <span class="dropdown-label" id="skill-label">Skill</span>
+          <span class="caret">▾</span>
+        </button>
+        <div id="skill-menu" class="dropdown-menu hidden"></div>
+      </div>
+
+      <div id="weapon-set-pills" class="pill-group" title="Active Weapon Set">
+        <button class="pill seg-btn" data-weapon-set="1" type="button">Set I</button>
+        <button class="pill seg-btn" data-weapon-set="2" type="button">Set II</button>
+        <button class="pill seg-btn hidden" data-weapon-set="3" id="weapon-set-3" type="button">Set III</button>
+      </div>
+
+      <div id="quality-pills" class="pill-group" title="Item Quality Mode">
+        <button class="pill seg-btn" data-quality="actual" type="button">Actual Q</button>
+        <button class="pill seg-btn" data-quality="normalise20" type="button">20% Q</button>
+      </div>
+
+      <div id="slot-tabs" class="pill-group slot-tabs"></div>
+
+      <button id="close-btn" class="close-btn" type="button" title="Close (Esc)">×</button>
+    </header>
+
+    <div id="uipi-banner" class="banner banner-warn hidden">
+      PoE2 is running as Administrator. Run PoB2Overlay at the same privilege level or disable Run as Administrator on PoE2.
+    </div>
+
+    <div id="toast-card" class="toast-card hidden">
+      <div id="toast-title" class="toast-title"></div>
+      <div id="toast-detail" class="toast-detail"></div>
+      <button id="toast-action-btn" class="pill action-btn hidden" type="button">Import PoB2 Build...</button>
+    </div>
+
+    <main id="panels-grid" class="panels-grid">
+      <section id="panel-sidebar" class="panel panel-sidebar">
+        <div class="panel-subheader">
+          <span id="sidebar-heading" class="panel-title">Overall Stats</span>
+          <div class="pill-group compact">
+            <button id="filter-all-btn" class="pill seg-btn active" type="button">All</button>
+            <button id="filter-changed-btn" class="pill seg-btn" type="button">Changed</button>
+          </div>
+        </div>
+        <div id="no-build-banner" class="banner banner-info hidden">
+          <span>No PoB2 build loaded yet.</span>
+          <button id="no-build-import-btn" class="pill action-btn" type="button">Load / Import Build</button>
+        </div>
+        <div id="sidebar-table" class="sidebar-table"></div>
+      </section>
+
+      <section id="panel-item" class="panel panel-item">
+        <div id="item-card" class="item-card rarity-normal">
+          <div id="item-header" class="item-header"></div>
+          <div id="item-banners" class="item-banners"></div>
+          <div id="item-sections" class="item-sections"></div>
+        </div>
+        <div id="item-diff" class="item-diff"></div>
+      </section>
+    </main>
+  </div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

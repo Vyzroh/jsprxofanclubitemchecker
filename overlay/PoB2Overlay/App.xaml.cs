@@ -1,7 +1,327 @@
+using System.IO;
 using System.Windows;
+using Microsoft.Web.WebView2.Core;
+using PoB2Overlay.Builds;
+using PoB2Overlay.Engine;
+using PoB2Overlay.Models;
+using PoB2Overlay.Native;
+using PoB2Overlay.UI;
 
 namespace PoB2Overlay;
 
 public partial class App : System.Windows.Application
 {
+    private Mutex? _singleInstanceMutex;
+    private LuaEngineWorker? _luaWorker;
+    private BuildLibraryService? _buildLibrary;
+    private HotkeyHookService? _hotkeyService;
+    private TrayController? _trayController;
+    private OverlayWindow? _overlayWindow;
+    private SettingsStore? _settingsStore;
+    private ForegroundProcessFilter? _foregroundFilter;
+    private ClipboardCaptureService? _clipboardService;
+    private EvaluateItemResponse? _lastEvaluation;
+
+    protected override async void OnStartup(StartupEventArgs e)
+    {
+        base.OnStartup(e);
+
+        int selfTestIdx = Array.IndexOf(e.Args, "--headless-self-test");
+        if (selfTestIdx >= 0)
+        {
+            string? logPath = selfTestIdx + 1 < e.Args.Length ? e.Args[selfTestIdx + 1] : null;
+            int code = await RunHeadlessSelfTestAsync(logPath);
+            Shutdown(code);
+            return;
+        }
+
+        _singleInstanceMutex = new Mutex(true, @"Local\PoB2StandaloneOverlay", out bool createdNew);
+        if (!createdNew)
+        {
+            System.Windows.MessageBox.Show(
+                "PoB2 Standalone Overlay is already running in the system tray.",
+                "PoB2 Overlay",
+                MessageBoxButton.OK,
+                MessageBoxImage.Information);
+            Shutdown(0);
+            return;
+        }
+
+        if (!IsWebView2Available())
+        {
+            System.Windows.MessageBox.Show(
+                "Microsoft Edge WebView2 Runtime is required to display the overlay.\n\nDownload Evergreen Bootstrapper from:\nhttps://developer.microsoft.com/microsoft-edge/webview2/",
+                "PoB2 Overlay — WebView2 Missing",
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
+            Shutdown(1);
+            return;
+        }
+
+        try
+        {
+            _settingsStore = new SettingsStore();
+            var settings = _settingsStore.Load();
+
+            var paths = PathResolver.Resolve(settings.Pob2RootPath, AppContext.BaseDirectory);
+            _luaWorker = new LuaEngineWorker(paths);
+            _buildLibrary = new BuildLibraryService(_luaWorker, _settingsStore, new BuildImporter());
+
+            _foregroundFilter = new ForegroundProcessFilter(settings.AllowlistedProcesses);
+            _hotkeyService = new HotkeyHookService(_foregroundFilter);
+            _clipboardService = new ClipboardCaptureService(new Win32ClipboardBackend());
+
+            string wwwroot = Path.Combine(AppContext.BaseDirectory, "wwwroot");
+            _overlayWindow = new OverlayWindow(_foregroundFilter, _hotkeyService, wwwroot);
+
+            _trayController = new TrayController(
+                string.Equals(settings.QualityMode, "normalise20", StringComparison.OrdinalIgnoreCase),
+                settings.RestoreClipboard);
+
+            WireEvents();
+
+            await _luaWorker.PingAsync();
+            var initialBuild = await _buildLibrary.LoadInitialOrMostRecentBuildAsync();
+            if (initialBuild?.BuildMeta is not null)
+            {
+                _trayController.UpdateBuildLabel(initialBuild.BuildMeta.BuildName);
+            }
+
+            string webViewCache = Path.Combine(_settingsStore.StorageDir, "WebView2Cache");
+            await _overlayWindow.PreWarmAsync(webViewCache);
+
+            _hotkeyService.Start();
+        }
+        catch (Exception ex)
+        {
+            System.Windows.MessageBox.Show(
+                $"Failed to start PoB2 Standalone Overlay:\n{ex.Message}",
+                "PoB2 Overlay Startup Error",
+                MessageBoxButton.OK,
+                MessageBoxImage.Error);
+            Shutdown(1);
+        }
+    }
+
+    private void WireEvents()
+    {
+        if (_hotkeyService is null || _overlayWindow is null || _trayController is null || _buildLibrary is null || _luaWorker is null || _settingsStore is null)
+        {
+            return;
+        }
+
+        _hotkeyService.ItemCheckTriggered += () => Dispatcher.InvokeAsync(HandleItemCheckAsync);
+        _hotkeyService.DismissTriggered += () => Dispatcher.Invoke(() => _overlayWindow.HideOverlay());
+        _hotkeyService.OutsideClickTriggered += () => Dispatcher.Invoke(() => _overlayWindow.HideOverlay());
+        _hotkeyService.CycleSlotTriggered += () => Dispatcher.Invoke(() => _overlayWindow.CycleSlot());
+
+        _overlayWindow.ContextChangeRequested += req => Dispatcher.InvokeAsync(() => HandleContextChangeAsync(req));
+        _overlayWindow.ShowChangedOnlyToggled += val =>
+        {
+            var s = _settingsStore.Load();
+            s.ShowChangedStatsOnly = val;
+            _settingsStore.Save(s);
+        };
+        _overlayWindow.ImportDialogRequested += () => Dispatcher.Invoke(OpenImportDialog);
+
+        _buildLibrary.BuildReloaded += reloaded =>
+        {
+            Dispatcher.Invoke(() =>
+            {
+                if (reloaded.BuildMeta is not null)
+                {
+                    _trayController.UpdateBuildLabel(reloaded.BuildMeta.BuildName);
+                    _overlayWindow.NotifyBuildUpdated(reloaded.BuildMeta);
+                }
+            });
+        };
+
+        _trayController.ImportBuildRequested += () => Dispatcher.Invoke(OpenImportDialog);
+        _trayController.ReloadBuildRequested += () => Dispatcher.InvokeAsync(async () =>
+        {
+            var reloaded = await _buildLibrary.LoadInitialOrMostRecentBuildAsync();
+            if (reloaded?.BuildMeta is not null)
+            {
+                _trayController.UpdateBuildLabel(reloaded.BuildMeta.BuildName);
+            }
+        });
+        _trayController.ShowLastEvaluationRequested += () =>
+        {
+            if (_lastEvaluation is not null)
+            {
+                var s = _settingsStore.Load();
+                _overlayWindow.ShowEvaluation(_lastEvaluation, s.ShowChangedStatsOnly, false, captureNewAnchor: true);
+            }
+        };
+        _trayController.QualityModeToggled += is20 => Dispatcher.InvokeAsync(() =>
+            HandleContextChangeAsync(new SetContextRequest(QualityMode: is20 ? "normalise20" : "actual")));
+        _trayController.RestoreClipboardToggled += restore =>
+        {
+            var s = _settingsStore.Load();
+            s.RestoreClipboard = restore;
+            _settingsStore.Save(s);
+        };
+        _trayController.ExitRequested += () => Shutdown(0);
+    }
+
+    private async Task HandleItemCheckAsync()
+    {
+        if (_clipboardService is null || _luaWorker is null || _overlayWindow is null || _settingsStore is null || _foregroundFilter is null)
+        {
+            return;
+        }
+
+        IntPtr fg = Win32Interop.GetForegroundWindow();
+        bool uipiWarn = _foregroundFilter.IsTargetElevatedWhileCurrentProcessIsNot(fg);
+
+        _overlayWindow.CaptureAnchorAtCursor();
+        var settings = _settingsStore.Load();
+
+        var capture = await _clipboardService.CaptureHoveredItemAsync(settings.RestoreClipboard);
+        if (capture.Status == ClipboardCaptureStatus.NoItemHovered)
+        {
+            _overlayWindow.ShowToast("info", "No item hovered", "Move cursor over an item in PoE2 and press Ctrl+D.", 1200, uipiWarn);
+            return;
+        }
+        if (capture.Status == ClipboardCaptureStatus.ClipboardLocked || string.IsNullOrWhiteSpace(capture.RawItemText))
+        {
+            _overlayWindow.ShowToast("warn", "Clipboard busy", "Another clipboard tool locked the clipboard. Try again.", 1800, uipiWarn);
+            return;
+        }
+        if (capture.Status == ClipboardCaptureStatus.NonItemText)
+        {
+            _overlayWindow.ShowToast("info", "Not a PoE2 item", "Clipboard did not contain a Path of Exile 2 item.", 1400, uipiWarn);
+            return;
+        }
+
+        var eval = await _luaWorker.EvaluateItemAsync(capture.RawItemText, settings.QualityMode);
+        if (!eval.Ok)
+        {
+            _overlayWindow.ShowToast("error", "Evaluation error", eval.Error ?? "Unknown PoB2 calculation error", 2500, uipiWarn);
+            return;
+        }
+
+        _lastEvaluation = eval;
+        _overlayWindow.ShowEvaluation(eval, settings.ShowChangedStatsOnly, uipiWarn, captureNewAnchor: false);
+    }
+
+    private async Task HandleContextChangeAsync(SetContextRequest req)
+    {
+        if (_luaWorker is null || _settingsStore is null || _buildLibrary is null || _overlayWindow is null || _trayController is null)
+        {
+            return;
+        }
+
+        var settings = _settingsStore.Load();
+        if (req.QualityMode is "actual" or "normalise20")
+        {
+            settings.QualityMode = req.QualityMode;
+            _settingsStore.Save(settings);
+            _trayController.UpdateQualityChecked(req.QualityMode == "normalise20");
+        }
+
+        if (req.LoadoutIndex is int loIdx && !string.IsNullOrEmpty(_buildLibrary.ActiveBuildKey))
+        {
+            _settingsStore.SetSavedLoadout(_buildLibrary.ActiveBuildKey, loIdx);
+        }
+
+        var updated = await _luaWorker.SetContextAsync(req);
+        if (updated.Ok && updated.Evaluation is not null)
+        {
+            _lastEvaluation = updated.Evaluation;
+            _overlayWindow.ShowEvaluation(updated.Evaluation, settings.ShowChangedStatsOnly, false, captureNewAnchor: false);
+        }
+    }
+
+    private void OpenImportDialog()
+    {
+        if (_buildLibrary is null || _overlayWindow is null || _trayController is null)
+        {
+            return;
+        }
+
+        _overlayWindow.SuppressAutoHide = true;
+        try
+        {
+            var dlg = new ImportDialog(_buildLibrary);
+            if (dlg.ShowDialog() == true && dlg.LoadedBuild?.BuildMeta is not null)
+            {
+                _trayController.UpdateBuildLabel(dlg.LoadedBuild.BuildMeta.BuildName);
+                _overlayWindow.NotifyBuildUpdated(dlg.LoadedBuild.BuildMeta);
+            }
+        }
+        finally
+        {
+            _overlayWindow.SuppressAutoHide = false;
+        }
+    }
+
+    private static bool IsWebView2Available()
+    {
+        try
+        {
+            string ver = CoreWebView2Environment.GetAvailableBrowserVersionString();
+            return !string.IsNullOrWhiteSpace(ver);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static async Task<int> RunHeadlessSelfTestAsync(string? logPath)
+    {
+        try
+        {
+            var paths = PathResolver.Resolve(null, AppContext.BaseDirectory);
+            await using var worker = new LuaEngineWorker(paths);
+            var ping = await worker.PingAsync();
+            if (!ping.Ok)
+            {
+                WriteLog(logPath, $"FAIL: ping error: {ping.Error}");
+                return 1;
+            }
+
+            var eval = await worker.EvaluateItemAsync(
+                "Item Class: Rings\nRarity: RARE\nSelf Test Ring\nRuby Ring\n+75 to maximum Life\n+25% to Fire Resistance",
+                "actual");
+            if (!eval.Ok || eval.Kind != "equippable" || (eval.Candidates?.Count ?? 0) == 0)
+            {
+                WriteLog(logPath, $"FAIL: evaluate_item ok={eval.Ok} kind={eval.Kind} err={eval.Error}");
+                return 1;
+            }
+
+            WriteLog(logPath, $"SELF_TEST_OK version={ping.Version} tree={ping.TreeVersion} candidates={eval.Candidates!.Count}");
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            WriteLog(logPath, $"FAIL: {ex}");
+            return 1;
+        }
+    }
+
+    private static void WriteLog(string? logPath, string message)
+    {
+        Console.WriteLine(message);
+        if (!string.IsNullOrWhiteSpace(logPath))
+        {
+            string? dir = Path.GetDirectoryName(Path.GetFullPath(logPath));
+            if (!string.IsNullOrEmpty(dir))
+            {
+                Directory.CreateDirectory(dir);
+            }
+            File.WriteAllText(logPath, message + Environment.NewLine);
+        }
+    }
+
+    protected override void OnExit(ExitEventArgs e)
+    {
+        _hotkeyService?.Dispose();
+        _trayController?.Dispose();
+        _buildLibrary?.Dispose();
+        _luaWorker?.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        _singleInstanceMutex?.Dispose();
+        base.OnExit(e);
+    }
 }

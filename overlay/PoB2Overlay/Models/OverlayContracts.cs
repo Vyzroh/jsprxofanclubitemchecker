@@ -130,3 +130,15 @@ public sealed record SetContextResponse(
     [property: JsonPropertyName("evaluation")] EvaluateItemResponse? Evaluation,
     [property: JsonPropertyName("error")] string? Error = null
 );
+
+public sealed record HostEnvelope(
+    [property: JsonPropertyName("type")] string Type,
+    [property: JsonPropertyName("payload")] EvaluateItemResponse? Payload = null,
+    [property: JsonPropertyName("buildMeta")] BuildMetaDto? BuildMeta = null,
+    [property: JsonPropertyName("showChangedOnly")] bool ShowChangedOnly = false,
+    [property: JsonPropertyName("uipiWarning")] bool UipiWarning = false,
+    [property: JsonPropertyName("level")] string? Level = null,
+    [property: JsonPropertyName("title")] string? Title = null,
+    [property: JsonPropertyName("detail")] string? Detail = null,
+    [property: JsonPropertyName("autoHideMs")] int AutoHideMs = 0
+);
